@@ -1,0 +1,46 @@
+generator client {
+provider = "prisma-client-js"
+}
+
+datasource db {
+provider = "postgresql"
+}
+
+
+enum Role {
+ADMIN
+ENGINEER
+VIEWER
+}
+
+model User {
+id           String     @id @default(cuid())
+name         String
+email        String     @unique
+passwordHash String
+role         Role       @default(ENGINEER)
+projects     Project[]
+auditLogs    AuditLog[]
+createdAt    DateTime   @default(now())
+}
+
+model Project {
+id        String   @id @default(cuid())
+name      String
+unit      String   @default("m")
+ownerId   String
+owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+layers    Json
+elements  Json
+dimStyle  Json?
+updatedAt DateTime @updatedAt
+createdAt DateTime @default(now())
+}
+
+model AuditLog {
+id        String   @id @default(cuid())
+userId    String
+user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+action    String
+createdAt DateTime @default(now())
+}
