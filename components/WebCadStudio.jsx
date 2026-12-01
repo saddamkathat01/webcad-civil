@@ -3374,12 +3374,16 @@ export default function App() {
       <header className="min-h-12 bg-slate-900 border-b border-slate-800 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 shrink-0 z-20">
         {/* Left: Brand, Project Title, Autosave Indicator, Workspace & Undo/Redo */}
         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-          <div className="flex items-center gap-1.5 text-cyan-400 font-bold tracking-tight shrink-0">
-            <div className="w-7 h-7 rounded bg-cyan-500/15 border border-cyan-500/40 flex items-center justify-center">
-              <Compass className="w-4 h-4 text-cyan-400" />
-            </div>
-            <span className="hidden sm:inline text-sm">CIVIL<span className="text-slate-100">CAD</span></span>
-          </div>
+
+<div className="w-30 h-20 rounded flex items-center justify-center shrink-0">
+  <img
+    src="/logo1.png"
+    alt="SKCAD Logo"
+    className="w-full h-full object-contain"
+  />
+</div>
+
+
 
           <input
             type="text"
