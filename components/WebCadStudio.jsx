@@ -423,12 +423,102 @@ const getTextGizmoGeometry = (el) => {
 // 4. MAIN WEBCAD STUDIO COMPONENT
 // ============================================================================
 export default function App() {
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [feedbackType, setFeedbackType] = useState('bug');
+  const [feedbackTitle, setFeedbackTitle] = useState('');
+  const [feedbackDesc, setFeedbackDesc] = useState('');
+  const [feedbackEmail, setFeedbackEmail] = useState('');
+  const [feedbackStatus, setFeedbackStatus] = useState('');
+  const [feedbackSubmitting, setFeedbackSubmitting] = useState(false);
+
+  // Design Full-Screen Focus Mode & Light/Dark Theme Changer
+  const [isFocusMode, setIsFocusMode] = useState(false);
+  // const [theme, setTheme] = useState('dark'); // 'dark' | 'light'
+
+  const [theme, setTheme] = useState(() => {
+    if (typeof window === 'undefined') return 'dark';
+    const savedTheme = localStorage.getItem('skcad_theme');
+    return savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : 'dark';
+  });
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('skcad_theme', next);
+      }
+      return next;
+    });
+  }, []);
+
+  const toggleDesignFullscreen = useCallback(() => {
+    setIsFocusMode((prev) => {
+      const next = !prev;
+      if (typeof document !== 'undefined') {
+        if (next && document.documentElement.requestFullscreen) {
+          document.documentElement.requestFullscreen().catch(() => {});
+        } else if (!next && document.fullscreenElement && document.exitFullscreen) {
+          document.exitFullscreen().catch(() => {});
+        }
+      }
+      return next;
+    });
+  }, []);
+
+  // Auto-open Beta Feedback popup once after 90 seconds of active exploration
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (sessionStorage.getItem('skcad_feedback_prompted') === '1') return;
+
+    const timer = setTimeout(() => {
+      setFeedbackOpen(true);
+      sessionStorage.setItem('skcad_feedback_prompted', '1');
+    }, 90_000);
+
+    return () => clearTimeout(timer);
+  }, []);
+
+  const handleFeedbackSubmit = async (e) => {
+    e.preventDefault();
+    setFeedbackSubmitting(true);
+    setFeedbackStatus('');
+    try {
+      const res = await fetch('/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: feedbackType,
+          title: feedbackTitle,
+          description: feedbackDesc,
+          userEmail: feedbackEmail || (currentUser?.isCloudAuthenticated ? currentUser.email : ''),
+          pageUrl: typeof window !== 'undefined' ? window.location.href : '',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedbackStatus(data.error || 'Could not send feedback.');
+      } else {
+        setFeedbackStatus('Thank you! Your feedback has been saved.');
+        setFeedbackTitle('');
+        setFeedbackDesc('');
+        setTimeout(() => {
+          setFeedbackOpen(false);
+          setFeedbackStatus('');
+        }, 1100);
+      }
+    } catch {
+      setFeedbackStatus('Network error while sending feedback.');
+    } finally {
+      setFeedbackSubmitting(false);
+    }
+  };
+
   // Phase 3: Multi-User Auth, RBAC Roles, Multi-Project Management & Audit Logs
   const [currentUser, setCurrentUser] = useState({
-    id: 'usr_admin_1',
-    name: 'Er. Rajesh Sharma',
-    email: 'rajesh@civilcad.in',
-    role: 'admin', // 'admin' | 'engineer' | 'viewer'
+    id: 'usr_guest_default',
+    name: 'Default User',
+    email: '',
+    role: 'engineer', // 'admin' | 'engineer' | 'viewer'
     isCloudAuthenticated: false
   });
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -452,7 +542,7 @@ export default function App() {
   const [projectsList, setProjectsList] = useState([]);
   const [activeProjectId, setActiveProjectId] = useState('proj_default_01');
   const [auditLogs, setAuditLogs] = useState([
-    { id: 'log_1', time: 'Session Start', user: 'Er. Rajesh Sharma', action: 'Initialized Structural Bay Layout RevB' }
+    { id: 'log_1', time: 'Session Start', user: 'Default User', action: 'Initialized Structural Bay Layout RevB' }
   ]);
   const [isOnline, setIsOnline] = useState(true);
 
@@ -547,7 +637,7 @@ export default function App() {
         {
           id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
           time: new Date().toLocaleTimeString(),
-          user: currentUser?.name || 'Guest',
+          user: currentUser?.name || 'Default User',
           action: actionText
         },
         ...prev.slice(0, 49)
@@ -1601,24 +1691,24 @@ export default function App() {
       const newOpening =
         activeTool === 'door'
           ? {
-              id: generateId(),
-              type: 'door',
-              layer: 'openings',
-              x: placeX,
-              y: placeY,
-              width: defaultDoorWidth,
-              angle: placeAngle,
-              swing: 1
-            }
+            id: generateId(),
+            type: 'door',
+            layer: 'openings',
+            x: placeX,
+            y: placeY,
+            width: defaultDoorWidth,
+            angle: placeAngle,
+            swing: 1
+          }
           : {
-              id: generateId(),
-              type: 'window',
-              layer: 'openings',
-              x: placeX,
-              y: placeY,
-              width: defaultWindowWidth,
-              angle: placeAngle
-            };
+            id: generateId(),
+            type: 'window',
+            layer: 'openings',
+            x: placeX,
+            y: placeY,
+            width: defaultWindowWidth,
+            angle: placeAngle
+          };
       commitElements([...elements, newOpening]);
       setSelectedIds([newOpening.id]);
       return;
@@ -2008,6 +2098,7 @@ export default function App() {
     const container = containerRef.current;
     if (!canvas || !container) return;
 
+    const isLight = theme === 'light';
     const dpr = window.devicePixelRatio || 1;
     const rect = container.getBoundingClientRect();
     canvas.width = rect.width * dpr;
@@ -2020,8 +2111,8 @@ export default function App() {
     const width = rect.width;
     const height = rect.height;
 
-    // 1. Dark Drafting Slate Background
-    ctx.fillStyle = '#070b14';
+    // 1. Drafting Slate (Dark) or Architectural Paper (Light) Background
+    ctx.fillStyle = isLight ? '#f8fafc' : '#070b14';
     ctx.fillRect(0, 0, width, height);
 
     // 2. Infinite Dynamic Engineering Grid
@@ -2037,7 +2128,7 @@ export default function App() {
 
     if (minorStepWorld * viewport.zoom >= 8) {
       ctx.beginPath();
-      ctx.strokeStyle = 'rgba(30, 41, 59, 0.55)';
+      ctx.strokeStyle = isLight ? 'rgba(203, 213, 225, 0.7)' : 'rgba(30, 41, 59, 0.55)';
       ctx.lineWidth = 1;
       for (let x = startX; x <= endX; x += minorStepWorld) {
         const sx = Math.round(x * viewport.zoom + viewport.x) + 0.5;
@@ -2055,7 +2146,7 @@ export default function App() {
     const majorStartX = Math.floor(topLeftWorld.x / majorStepWorld) * majorStepWorld;
     const majorStartY = Math.floor(topLeftWorld.y / majorStepWorld) * majorStepWorld;
     ctx.beginPath();
-    ctx.strokeStyle = 'rgba(51, 65, 85, 0.75)';
+    ctx.strokeStyle = isLight ? 'rgba(148, 163, 184, 0.85)' : 'rgba(51, 65, 85, 0.75)';
     ctx.lineWidth = 1;
     for (let x = majorStartX; x <= endX; x += majorStepWorld) {
       const sx = Math.round(x * viewport.zoom + viewport.x) + 0.5;
@@ -2073,23 +2164,23 @@ export default function App() {
     const originScreen = worldToScreen(0, 0);
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.strokeStyle = 'rgba(244, 63, 94, 0.5)';
+    ctx.strokeStyle = isLight ? 'rgba(225, 29, 72, 0.55)' : 'rgba(244, 63, 94, 0.5)';
     ctx.moveTo(0, originScreen.y);
     ctx.lineTo(width, originScreen.y);
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.strokeStyle = 'rgba(16, 185, 129, 0.5)';
+    ctx.strokeStyle = isLight ? 'rgba(5, 150, 105, 0.55)' : 'rgba(16, 185, 129, 0.5)';
     ctx.moveTo(originScreen.x, 0);
     ctx.lineTo(originScreen.x, height);
     ctx.stroke();
 
-    ctx.fillStyle = '#38bdf8';
+    ctx.fillStyle = isLight ? '#0284c7' : '#38bdf8';
     ctx.beginPath();
     ctx.arc(originScreen.x, originScreen.y, 4, 0, Math.PI * 2);
     ctx.fill();
     ctx.font = '600 10px monospace';
-    ctx.fillStyle = '#64748b';
+    ctx.fillStyle = isLight ? '#475569' : '#64748b';
     ctx.fillText('0,0', originScreen.x + 6, originScreen.y - 6);
 
     // 4. World Space CAD Rendering
@@ -2110,7 +2201,7 @@ export default function App() {
       const tickSize = 8 / viewport.zoom;
 
       ctx.save();
-      const strokeCol = isSelected ? '#38bdf8' : effectiveColor;
+      const strokeCol = isSelected ? (isLight ? '#0284c7' : '#38bdf8') : effectiveColor;
       ctx.strokeStyle = strokeCol;
       ctx.fillStyle = strokeCol;
       ctx.lineWidth = (isSelected ? 2 : 1.25) / viewport.zoom;
@@ -2162,9 +2253,11 @@ export default function App() {
       const padX = 5 / viewport.zoom;
       const padY = 3 / viewport.zoom;
 
-      ctx.fillStyle = '#0f172a';
+      ctx.fillStyle = isLight ? '#ffffff' : '#0f172a';
       ctx.fillRect(-textWidth / 2 - padX, -fontSize - padY, textWidth + padX * 2, fontSize + padY * 1.5);
-      ctx.fillStyle = isSelected ? '#38bdf8' : '#e9d5ff';
+      ctx.fillStyle = isSelected
+        ? (isLight ? '#0284c7' : '#38bdf8')
+        : (isLight ? '#1e293b' : '#e9d5ff');
       ctx.textAlign = 'center';
       ctx.fillText(label, 0, -padY * 0.8);
       ctx.restore();
@@ -2179,7 +2272,7 @@ export default function App() {
       const radius = Math.min(65, Math.max(25, Math.min(dist(vx, vy, p1x, p1y), dist(vx, vy, p2x, p2y)) * 0.5));
 
       ctx.save();
-      ctx.strokeStyle = isSelected ? '#38bdf8' : effectiveColor;
+      ctx.strokeStyle = isSelected ? (isLight ? '#0284c7' : '#38bdf8') : effectiveColor;
       ctx.lineWidth = 1.4 / viewport.zoom;
       ctx.setLineDash([4 / viewport.zoom, 3 / viewport.zoom]);
       ctx.beginPath();
@@ -2202,7 +2295,9 @@ export default function App() {
       const ty = vy + Math.sin(midAngle) * (radius + 14 / viewport.zoom);
       const fontSize = Math.max(10, dimStyle.textSize) / viewport.zoom;
       ctx.font = `700 ${fontSize}px monospace`;
-      ctx.fillStyle = isSelected ? '#38bdf8' : '#fde047';
+      ctx.fillStyle = isSelected
+        ? (isLight ? '#0284c7' : '#38bdf8')
+        : (isLight ? '#b45309' : '#fde047');
       ctx.textAlign = 'center';
       ctx.fillText(`${displayDeg.toFixed(1)}°`, tx, ty);
       ctx.restore();
@@ -2676,7 +2771,8 @@ export default function App() {
     formatLength,
     formatArea,
     screenToWorld,
-    worldToScreen
+    worldToScreen,
+    theme
   ]);
 
   useEffect(() => {
@@ -3157,7 +3253,7 @@ export default function App() {
     if (currentUser?.isCloudAuthenticated) {
       fetch(`/api/projects?projectId=${encodeURIComponent(projId)}&userId=${encodeURIComponent(currentUser.id)}`, {
         method: 'DELETE'
-      }).catch(() => {});
+      }).catch(() => { });
     }
     appendAuditLog(`Deleted project ID ${projId}`);
     triggerToast('Project deleted');
@@ -3367,306 +3463,368 @@ export default function App() {
   // RENDER UI
   // ==========================================================================
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-950 text-slate-200 select-none font-sans">
+    <div
+      className={`flex flex-col h-screen w-screen overflow-hidden select-none font-sans ${
+        theme === 'light'
+          ? 'bg-slate-100 text-slate-900'
+          : 'bg-slate-950 text-slate-200'
+      }`}
+    >
       {/* ==================================================================== */}
       {/* 1. TOP MENU, AUTOSAVE STATUS & PRECISION ACTION BAR                  */}
       {/* ==================================================================== */}
-      <header className="min-h-12 bg-slate-900 border-b border-slate-800 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 shrink-0 z-20">
-        {/* Left: Brand, Project Title, Autosave Indicator, Workspace & Undo/Redo */}
-        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+      {!isFocusMode && (
+        <header
+          className={`min-h-12 border-b px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 shrink-0 z-20 ${
+            theme === 'light'
+              ? 'bg-white border-slate-200 text-slate-800'
+              : 'bg-slate-900 border-slate-800 text-slate-200'
+          }`}
+        >
+          {/* Left: Brand, Project Title, Autosave Indicator, Workspace & Undo/Redo */}
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
 
-<div className="w-30 h-20 rounded flex items-center justify-center shrink-0">
-  <img
-    src="/logo1.png"
-    alt="SKCAD Logo"
-    className="w-full h-full object-contain"
-  />
-</div>
+            <div className="w-30 h-20 rounded flex items-center justify-center shrink-0">
+              <img
+                src="/logo1.png"
+                alt="SKCAD Logo"
+                className="w-full h-full object-contain"
+              />
+            </div>
 
-
-
-          <input
-            type="text"
-            value={projectName}
-            onChange={(e) => setProjectName(e.target.value)}
-            className="bg-slate-950/80 border border-slate-800 hover:border-slate-700 focus:border-cyan-500 rounded px-2 py-1 text-xs font-medium text-slate-100 w-28 sm:w-40 outline-none transition shrink-0"
-            title="Project Drawing Name"
-          />
-
-          {/* IndexedDB Autosave Status Pill (Phase 2 #4) */}
-          <div
-            className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${
-              saveStatus === 'saved' || saveStatus === 'recovered'
-                ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
-                : saveStatus === 'saving'
-                ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
-                : 'bg-rose-500/10 text-rose-300 border-rose-500/30'
-            }`}
-            title={
-              lastSavedAt
-                ? `Auto-saved to IndexedDB at ${new Date(lastSavedAt).toLocaleTimeString()}`
-                : 'Local IndexedDB crash-recovery active'
-            }
-          >
-            {saveStatus === 'saving' ? (
-              <RefreshCw className="w-3 h-3 animate-spin" />
-            ) : saveStatus === 'unsaved' ? (
-              <AlertCircle className="w-3 h-3" />
-            ) : (
-              <CheckCircle2 className="w-3 h-3" />
-            )}
-            <span>
-              {saveStatus === 'recovered'
-                ? 'Recovered'
-                : saveStatus === 'saved'
-                ? 'Saved'
-                : saveStatus === 'saving'
-                ? 'Saving...'
-                : 'Unsaved'}
-            </span>
-          </div>
-
-          {/* Phase 3: Multi-Project Workspace Switcher & User Role Badge */}
-          <button
-            onClick={() => setProjectsModalOpen(true)}
-            className="flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200 transition shrink-0"
-            title="Manage Multiple Projects (Create, Duplicate, Switch, Delete)"
-          >
-            <FolderKanban className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Projects ({Math.max(1, projectsList.length)})</span>
-          </button>
-
-          <button
-            onClick={() => setEnterpriseDrawerOpen(true)}
-            className="flex items-center gap-1 px-2 py-1 rounded bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11px] font-semibold text-cyan-300 transition shrink-0"
-            title="Open Civil/MEP Component Library, RBAC, DB Schema & QA Suite"
-          >
-            <Building2 className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Civil / MEP & Ops</span>
-          </button>
-
-          <button
-            onClick={() => setAuthModalOpen(true)}
-            className="flex items-center gap-1.5 px-2 py-1 rounded bg-slate-800/90 hover:bg-slate-800 border border-slate-700 text-[11px] text-slate-200 transition shrink-0"
-            title="Cloud PostgreSQL Login, RBAC Role & Audit Logs"
-          >
-            <UserCheck className="w-3.5 h-3.5 text-emerald-400" />
-            <span className="truncate max-w-[100px]">{currentUser?.name}</span>
-            <span
-              className={`px-1 rounded text-[9px] uppercase font-bold ${
-                currentUser?.isCloudAuthenticated
-                  ? 'bg-emerald-500/20 text-emerald-300'
-                  : 'bg-cyan-500/20 text-cyan-300'
+            <input
+              type="text"
+              value={projectName}
+              onChange={(e) => setProjectName(e.target.value)}
+              className={`border hover:border-slate-500 focus:border-cyan-500 rounded px-2 py-1 text-xs font-medium w-28 sm:w-40 outline-none transition shrink-0 ${
+                theme === 'light'
+                  ? 'bg-slate-50 border-slate-300 text-slate-900'
+                  : 'bg-slate-950/80 border-slate-800 text-slate-100'
               }`}
-            >
-              {currentUser?.isCloudAuthenticated ? `DB • ${currentUser.role}` : currentUser?.role}
-            </span>
-          </button>
+              title="Project Drawing Name"
+            />
 
-          {/* Undo / Redo & Clipboard */}
-          <div className="flex items-center gap-0.5 border-l border-slate-800 pl-1.5 shrink-0">
-            <button
-              onClick={handleUndo}
-              disabled={historyIndex === 0}
-              className="p-1.5 rounded hover:bg-slate-800 disabled:opacity-35 text-slate-300 transition"
-              title="Undo (Ctrl+Z)"
+            {/* IndexedDB Autosave Status Pill (Phase 2 #4) */}
+            <div
+              className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${saveStatus === 'saved' || saveStatus === 'recovered'
+                ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/30'
+                : saveStatus === 'saving'
+                  ? 'bg-amber-500/10 text-amber-500 border-amber-500/30'
+                  : 'bg-rose-500/10 text-rose-500 border-rose-500/30'
+                }`}
+              title={
+                lastSavedAt
+                  ? `Auto-saved to IndexedDB at ${new Date(lastSavedAt).toLocaleTimeString()}`
+                  : 'Local IndexedDB crash-recovery active'
+              }
             >
-              <Undo2 className="w-3.5 h-3.5" />
+              {saveStatus === 'saving' ? (
+                <RefreshCw className="w-3 h-3 animate-spin" />
+              ) : saveStatus === 'unsaved' ? (
+                <AlertCircle className="w-3 h-3" />
+              ) : (
+                <CheckCircle2 className="w-3 h-3" />
+              )}
+              <span>
+                {saveStatus === 'recovered'
+                  ? 'Recovered'
+                  : saveStatus === 'saved'
+                    ? 'Saved'
+                    : saveStatus === 'saving'
+                      ? 'Saving...'
+                      : 'Unsaved'}
+              </span>
+            </div>
+
+            {/* Phase 3: Multi-Project Workspace Switcher & User Role Badge */}
+            <button
+              type="button"
+              onClick={() => setFeedbackOpen(true)}
+              className="flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-[11px] font-medium text-amber-400 transition shrink-0"
+              title="Report a Bug or Suggest a Civil CAD Feature"
+            >
+              Beta Feedback
             </button>
             <button
-              onClick={handleRedo}
-              disabled={historyIndex >= history.length - 1}
-              className="p-1.5 rounded hover:bg-slate-800 disabled:opacity-35 text-slate-300 transition"
-              title="Redo (Ctrl+Y)"
+              onClick={() => setProjectsModalOpen(true)}
+              className={`flex items-center gap-1 px-2 py-1 rounded border text-[11px] transition shrink-0 ${
+                theme === 'light'
+                  ? 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-800'
+                  : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
+              }`}
+              title="Manage Multiple Projects (Create, Duplicate, Switch, Delete)"
             >
-              <Redo2 className="w-3.5 h-3.5" />
+              <FolderKanban className="w-3.5 h-3.5 text-cyan-500" />
+              <span>Projects ({Math.max(1, projectsList.length)})</span>
             </button>
+
             <button
-              onClick={handleCopy}
-              disabled={selectedIds.length === 0}
-              className="p-1.5 rounded hover:bg-slate-800 disabled:opacity-35 text-slate-300 transition"
-              title="Copy Selection (Ctrl+C)"
+              onClick={() => setEnterpriseDrawerOpen(true)}
+              className="flex items-center gap-1 px-2 py-1 rounded bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11px] font-semibold text-cyan-400 transition shrink-0"
+              title="Open Civil/MEP Component Library, RBAC, DB Schema & QA Suite"
             >
-              <Copy className="w-3.5 h-3.5" />
+              <Building2 className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Civil / MEP & Ops</span>
             </button>
+
             <button
-              onClick={handlePaste}
-              disabled={clipboard.length === 0}
-              className="p-1.5 rounded hover:bg-slate-800 disabled:opacity-35 text-slate-300 transition"
-              title="Paste Clipboard (Ctrl+V)"
+              onClick={() => setAuthModalOpen(true)}
+              className={`flex items-center gap-1.5 px-2 py-1 rounded border text-[11px] transition shrink-0 ${
+                theme === 'light'
+                  ? 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-800'
+                  : 'bg-slate-800/90 hover:bg-slate-800 border-slate-700 text-slate-200'
+              }`}
+              title="Cloud PostgreSQL Login, RBAC Role & Audit Logs"
             >
-              <ClipboardPaste className="w-3.5 h-3.5" />
+              <UserCheck className="w-3.5 h-3.5 text-emerald-500" />
+              <span className="truncate max-w-[100px]">{currentUser?.name || 'Default User'}</span>
+              <span
+                className={`px-1 rounded text-[9px] uppercase font-bold ${currentUser?.isCloudAuthenticated
+                  ? 'bg-emerald-500/20 text-emerald-400'
+                  : 'bg-cyan-500/20 text-cyan-400'
+                  }`}
+              >
+                {currentUser?.isCloudAuthenticated ? `DB • ${currentUser.role}` : (currentUser?.role || 'guest')}
+              </span>
             </button>
-            <button
-              onClick={handleDuplicate}
-              disabled={selectedIds.length === 0}
-              className="p-1.5 rounded hover:bg-slate-800 disabled:opacity-35 text-slate-300 transition"
-              title="Duplicate Selection (Ctrl+D)"
+
+            {/* Undo / Redo & Clipboard */}
+            <div className="flex items-center gap-0.5 border-l border-slate-700/60 pl-1.5 shrink-0">
+              <button
+                onClick={handleUndo}
+                disabled={historyIndex === 0}
+                className="p-1.5 rounded hover:bg-slate-800/40 disabled:opacity-35 transition"
+                title="Undo (Ctrl+Z)"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={handleRedo}
+                disabled={historyIndex >= history.length - 1}
+                className="p-1.5 rounded hover:bg-slate-800/40 disabled:opacity-35 transition"
+                title="Redo (Ctrl+Y)"
+              >
+                <Redo2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={handleCopy}
+                disabled={selectedIds.length === 0}
+                className="p-1.5 rounded hover:bg-slate-800/40 disabled:opacity-35 transition"
+                title="Copy Selection (Ctrl+C)"
+              >
+                <Copy className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={handlePaste}
+                disabled={clipboard.length === 0}
+                className="p-1.5 rounded hover:bg-slate-800/40 disabled:opacity-35 transition"
+                title="Paste Clipboard (Ctrl+V)"
+              >
+                <ClipboardPaste className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={handleDuplicate}
+                disabled={selectedIds.length === 0}
+                className="p-1.5 rounded hover:bg-slate-800/40 disabled:opacity-35 transition"
+                title="Duplicate Selection (Ctrl+D)"
+              >
+                <CopyPlus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Center: Unit Switcher & Precision CAD Toggles */}
+          <div
+            className={`flex flex-wrap items-center gap-1 border rounded-lg px-2 py-1 shrink-0 ${
+              theme === 'light'
+                ? 'bg-slate-50 border-slate-200'
+                : 'bg-slate-950/80 border-slate-800'
+            }`}
+          >
+            <select
+              value={unit}
+              onChange={(e) => setUnit(e.target.value)}
+              className="bg-slate-900 text-cyan-400 text-xs font-semibold px-1.5 py-1 rounded border border-slate-700 outline-none cursor-pointer"
+              title="Civil Engineering Unit System"
             >
-              <CopyPlus className="w-3.5 h-3.5" />
+              {Object.entries(UNIT_CONFIG).map(([key, cfg]) => (
+                <option key={key} value={key}>
+                  {cfg.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={gridMeters}
+              onChange={(e) => setGridMeters(parseFloat(e.target.value))}
+              className="bg-slate-900 text-slate-300 text-xs px-1.5 py-1 rounded border border-slate-800 outline-none cursor-pointer"
+              title="Grid Snap Interval"
+            >
+              {UNIT_CONFIG[unit].gridOptions.map((opt) => (
+                <option key={opt.label} value={opt.meters}>
+                  Grid: {opt.label}
+                </option>
+              ))}
+            </select>
+
+            <button
+              onClick={() => setGridSnap(!gridSnap)}
+              className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition ${gridSnap ? 'bg-cyan-500/20 text-cyan-400 border border-cyan-500/40' : 'text-slate-400 hover:bg-slate-800/40'
+                }`}
+              title="Toggle Grid Snapping"
+            >
+              <Grid className="w-3 h-3" />
+              <span>SNAP</span>
+            </button>
+
+            <button
+              onClick={() => setOrthoMode(!orthoMode)}
+              className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition ${orthoMode ? 'bg-amber-500/20 text-amber-400 border border-amber-500/40' : 'text-slate-400 hover:bg-slate-800/40'
+                }`}
+              title="Ortho 90° Lock (F8)"
+            >
+              <CornerDownRight className="w-3 h-3" />
+              <span>ORTHO</span>
+            </button>
+
+            <button
+              onClick={() => setOsnapMode(!osnapMode)}
+              className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition ${osnapMode ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40' : 'text-slate-400 hover:bg-slate-800/40'
+                }`}
+              title="Object Snap (Endpoints & Midpoints)"
+            >
+              <Crosshair className="w-3 h-3" />
+              <span>OSNAP</span>
+            </button>
+
+            <button
+              onClick={() => setShowDimensions(!showDimensions)}
+              className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition ${showDimensions ? 'bg-purple-500/20 text-purple-400 border border-purple-500/40' : 'text-slate-400 hover:bg-slate-800/40'
+                }`}
+              title="Toggle Dimension Annotations"
+            >
+              <Ruler className="w-3 h-3" />
+              <span>DIMS</span>
             </button>
           </div>
-        </div>
 
-        {/* Center: Unit Switcher & Precision CAD Toggles */}
-        <div className="flex flex-wrap items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-lg px-2 py-1 shrink-0">
-          <select
-            value={unit}
-            onChange={(e) => setUnit(e.target.value)}
-            className="bg-slate-900 text-cyan-400 text-xs font-semibold px-1.5 py-1 rounded border border-slate-700 outline-none cursor-pointer"
-            title="Civil Engineering Unit System"
-          >
-            {Object.entries(UNIT_CONFIG).map(([key, cfg]) => (
-              <option key={key} value={key}>
-                {cfg.label}
-              </option>
-            ))}
-          </select>
+          {/* Right: Theme, Fullscreen Focus & File Import/Export (JSON, DXF, Print/PDF, PNG) */}
+          <div className="flex flex-wrap items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className={`px-2 py-1.5 rounded border text-xs font-medium transition ${
+                theme === 'light'
+                  ? 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-800'
+                  : 'bg-slate-800/80 hover:bg-slate-800 border-slate-700/70 text-slate-200'
+              }`}
+              title="Switch Dark / Light CAD Theme"
+            >
+              {theme === 'light' ? 'Dark Mode' : 'Light Mode'}
+            </button>
 
-          <select
-            value={gridMeters}
-            onChange={(e) => setGridMeters(parseFloat(e.target.value))}
-            className="bg-slate-900 text-slate-300 text-xs px-1.5 py-1 rounded border border-slate-800 outline-none cursor-pointer"
-            title="Grid Snap Interval"
-          >
-            {UNIT_CONFIG[unit].gridOptions.map((opt) => (
-              <option key={opt.label} value={opt.meters}>
-                Grid: {opt.label}
-              </option>
-            ))}
-          </select>
+            <button
+              type="button"
+              onClick={toggleDesignFullscreen}
+              className="px-2 py-1.5 rounded bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/40 text-indigo-300 text-xs font-medium transition"
+              title="Hide Panels for Full-Screen Civil Drafting"
+            >
+              Full Draft
+            </button>
 
-          <button
-            onClick={() => setGridSnap(!gridSnap)}
-            className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition ${
-              gridSnap ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40' : 'text-slate-400 hover:bg-slate-800'
-            }`}
-            title="Toggle Grid Snapping"
-          >
-            <Grid className="w-3 h-3" />
-            <span>SNAP</span>
-          </button>
+            <button
+              onClick={() => setViewport({ x: 180, y: 150, zoom: 0.85 })}
+              className="p-1.5 rounded bg-slate-800/80 hover:bg-slate-800 text-slate-300 border border-slate-700/70 transition"
+              title="Reset Zoom & Fit View"
+            >
+              <Maximize2 className="w-3.5 h-3.5 text-cyan-400" />
+            </button>
 
-          <button
-            onClick={() => setOrthoMode(!orthoMode)}
-            className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition ${
-              orthoMode ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'text-slate-400 hover:bg-slate-800'
-            }`}
-            title="Ortho 90° Lock (F8)"
-          >
-            <CornerDownRight className="w-3 h-3" />
-            <span>ORTHO</span>
-          </button>
+            <button
+              onClick={() => setConfirmClear(true)}
+              className="p-1.5 rounded bg-slate-800/80 hover:bg-rose-950/80 hover:text-rose-400 text-slate-400 border border-slate-700/70 transition"
+              title="New / Clear Drawing"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
 
-          <button
-            onClick={() => setOsnapMode(!osnapMode)}
-            className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition ${
-              osnapMode ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'text-slate-400 hover:bg-slate-800'
-            }`}
-            title="Object Snap (Endpoints & Midpoints)"
-          >
-            <Crosshair className="w-3 h-3" />
-            <span>OSNAP</span>
-          </button>
+            <div className="h-5 w-px bg-slate-800 mx-0.5" />
 
-          <button
-            onClick={() => setShowDimensions(!showDimensions)}
-            className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition ${
-              showDimensions ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40' : 'text-slate-400 hover:bg-slate-800'
-            }`}
-            title="Toggle Dimension Annotations"
-          >
-            <Ruler className="w-3 h-3" />
-            <span>DIMS</span>
-          </button>
-        </div>
+            {/* Hidden File Inputs for JSON & DXF Import */}
+            <input ref={jsonInputRef} type="file" accept=".json" onChange={handleImportJSON} className="hidden" />
+            <input ref={dxfInputRef} type="file" accept=".dxf" onChange={handleImportDXF} className="hidden" />
 
-        {/* Right: File Import/Export (JSON, DXF, Print/PDF, PNG) */}
-        <div className="flex flex-wrap items-center gap-1 shrink-0">
-          <button
-            onClick={() => setViewport({ x: 180, y: 150, zoom: 0.85 })}
-            className="p-1.5 rounded bg-slate-800/80 hover:bg-slate-800 text-slate-300 border border-slate-700/70 transition"
-            title="Reset Zoom & Fit View"
-          >
-            <Maximize2 className="w-3.5 h-3.5 text-cyan-400" />
-          </button>
+            <button
+              onClick={() => jsonInputRef.current?.click()}
+              className="flex items-center gap-1 px-2 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 transition"
+              title="Open Saved JSON Project"
+            >
+              <FolderOpen className="w-3.5 h-3.5 text-cyan-400" />
+              <span>Open</span>
+            </button>
 
-          <button
-            onClick={() => setConfirmClear(true)}
-            className="p-1.5 rounded bg-slate-800/80 hover:bg-rose-950/80 hover:text-rose-400 text-slate-400 border border-slate-700/70 transition"
-            title="New / Clear Drawing"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
+            <button
+              onClick={handleExportJSON}
+              className="flex items-center gap-1 px-2 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 transition"
+              title="Save Native JSON File"
+            >
+              <Download className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Save JSON</span>
+            </button>
 
-          <div className="h-5 w-px bg-slate-800 mx-0.5" />
+            <button
+              onClick={() => dxfInputRef.current?.click()}
+              className="flex items-center gap-1 px-2 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-amber-300 border border-amber-500/30 transition"
+              title="Import AutoCAD DXF File"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>DXF In</span>
+            </button>
 
-          {/* Hidden File Inputs for JSON & DXF Import */}
-          <input ref={jsonInputRef} type="file" accept=".json" onChange={handleImportJSON} className="hidden" />
-          <input ref={dxfInputRef} type="file" accept=".dxf" onChange={handleImportDXF} className="hidden" />
+            <button
+              onClick={handleExportDXF}
+              className="flex items-center gap-1 px-2 py-1.5 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 text-xs font-medium transition"
+              title="Export AutoCAD DXF File"
+            >
+              <FileCode2 className="w-3.5 h-3.5" />
+              <span>DXF Out</span>
+            </button>
 
-          <button
-            onClick={() => jsonInputRef.current?.click()}
-            className="flex items-center gap-1 px-2 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 transition"
-            title="Open Saved JSON Project"
-          >
-            <FolderOpen className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Open</span>
-          </button>
+            <button
+              onClick={() => setPrintModalOpen(true)}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold transition"
+              title="Print Layout (A4–A1) & Export Vector PDF"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Print / PDF</span>
+            </button>
 
-          <button
-            onClick={handleExportJSON}
-            className="flex items-center gap-1 px-2 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 transition"
-            title="Save Native JSON File"
-          >
-            <Download className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Save JSON</span>
-          </button>
-
-          <button
-            onClick={() => dxfInputRef.current?.click()}
-            className="flex items-center gap-1 px-2 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-amber-300 border border-amber-500/30 transition"
-            title="Import AutoCAD DXF File"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            <span>DXF In</span>
-          </button>
-
-          <button
-            onClick={handleExportDXF}
-            className="flex items-center gap-1 px-2 py-1.5 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 text-xs font-medium transition"
-            title="Export AutoCAD DXF File"
-          >
-            <FileCode2 className="w-3.5 h-3.5" />
-            <span>DXF Out</span>
-          </button>
-
-          <button
-            onClick={() => setPrintModalOpen(true)}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold transition"
-            title="Print Layout (A4–A1) & Export Vector PDF"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            <span>Print / PDF</span>
-          </button>
-
-          <button
-            onClick={handleExportPNG}
-            className="flex items-center gap-1 px-2 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs transition"
-            title="Export PNG Snapshot"
-          >
-            <ImageIcon className="w-3.5 h-3.5 text-slate-400" />
-            <span className="hidden 2xl:inline">PNG</span>
-          </button>
-        </div>
-      </header>
+            <button
+              onClick={handleExportPNG}
+              className="flex items-center gap-1 px-2 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs transition"
+              title="Export PNG Snapshot"
+            >
+              <ImageIcon className="w-3.5 h-3.5 text-slate-400" />
+              <span className="hidden 2xl:inline">PNG</span>
+            </button>
+          </div>
+        </header>
+      )}
 
       {/* ==================================================================== */}
       {/* 2. MAIN WORKSPACE (LEFT PALETTE + CENTER VIEWPORT + RIGHT INSPECTOR) */}
       {/* ==================================================================== */}
       <div className="flex flex-1 min-h-0 relative">
         {/* LEFT CAD TOOL PALETTE */}
-        <aside className="w-14 sm:w-16 bg-slate-900 border-r border-slate-800 flex flex-col items-center py-2 gap-1 shrink-0 z-10 overflow-y-auto">
+        
+          {/* LEFT CAD TOOL PALETTE */}
+        <aside
+          className={`w-14 sm:w-16 border-r flex flex-col items-center py-2 gap-1 shrink-0 z-10 overflow-y-auto ${
+            theme === 'light'
+              ? 'bg-white border-slate-200 text-slate-800'
+              : 'bg-slate-900 border-slate-800 text-slate-300'
+          }`}
+        >
           {TOOLS.map((tool) => {
             const Icon = tool.icon;
             const isActive = activeTool === tool.id;
@@ -3678,11 +3836,10 @@ export default function App() {
                   setDraftPoints([]);
                   setOffsetSourceId(null);
                 }}
-                className={`w-11 h-10 rounded-lg flex flex-col items-center justify-center transition shrink-0 ${
-                  isActive
-                    ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/60 shadow-inner'
-                    : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100'
-                }`}
+                className={`w-11 h-10 rounded-lg flex flex-col items-center justify-center transition shrink-0 ${isActive
+                  ? 'bg-cyan-500/20 text-cyan-400 border border-cyan-500/60 shadow-inner'
+                  : 'text-slate-400 hover:bg-slate-800/40 hover:text-cyan-400'
+                  }`}
                 title={`${tool.name} (${tool.shortcut})`}
               >
                 <Icon className="w-4 h-4" />
@@ -3695,14 +3852,58 @@ export default function App() {
         {/* CENTER INFINITE ENGINEERING VIEWPORT */}
         <main
           ref={containerRef}
-          className={`flex-1 relative overflow-hidden bg-slate-950 ${
-            isPanning || activeTool === 'pan' || spacePressed
-              ? 'cursor-grab active:cursor-grabbing'
-              : activeTool === 'select'
+          className={`flex-1 relative overflow-hidden ${
+            theme === 'light' ? 'bg-slate-200/70' : 'bg-slate-950'
+          } ${isPanning || activeTool === 'pan' || spacePressed
+            ? 'cursor-grab active:cursor-grabbing'
+            : activeTool === 'select'
               ? 'cursor-default'
               : 'cursor-crosshair'
-          }`}
+            }`}
         >
+          {isFocusMode && (
+            <div className="absolute top-3 right-3 z-30 flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleUndo}
+                disabled={historyIndex === 0}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 disabled:opacity-40 border border-slate-700 text-xs text-slate-200 shadow-lg transition"
+                title="Undo (Ctrl+Z)"
+              >
+                Undo
+              </button>
+              <button
+                type="button"
+                onClick={handleRedo}
+                disabled={historyIndex >= history.length - 1}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 disabled:opacity-40 border border-slate-700 text-xs text-slate-200 shadow-lg transition"
+                title="Redo (Ctrl+Y)"
+              >
+                Redo
+              </button>
+              <button
+                type="button"
+                onClick={() => setFeedbackOpen(true)}
+                className="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-xs text-amber-300 shadow-lg transition"
+              >
+                Feedback
+              </button>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-xs text-slate-200 shadow-lg transition"
+              >
+                {theme === 'light' ? 'Dark' : 'Light'}
+              </button>
+              <button
+                type="button"
+                onClick={toggleDesignFullscreen}
+                className="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-semibold shadow-lg transition"
+              >
+                Exit Full Draft
+              </button>
+            </div>
+          )}
           <canvas
             ref={canvasRef}
             onWheel={handleWheel}
@@ -3715,12 +3916,20 @@ export default function App() {
           />
 
           {/* Top-Left Floating Active Tool Preset & Multi-Select Transform Bar */}
-          <div className="absolute top-3 left-3 flex flex-wrap items-center gap-2 bg-slate-900/92 backdrop-blur border border-slate-800 rounded-lg px-3 py-1.5 text-xs shadow-lg max-w-[calc(100%-24px)]">
-            <span className="font-semibold text-cyan-400">{activeToolMeta.name}</span>
+          <div
+            className={`absolute top-3 left-3 flex flex-wrap items-center gap-2 backdrop-blur border rounded-lg px-3 py-1.5 text-xs shadow-lg max-w-[calc(100%-24px)] ${
+              theme === 'light'
+                ? 'bg-white/95 border-slate-300 text-slate-800'
+                : 'bg-slate-900/92 border-slate-800 text-slate-200'
+            }`}
+          >
+            <span className={`font-semibold ${theme === 'light' ? 'text-cyan-700' : 'text-cyan-400'}`}>
+              {activeToolMeta.name}
+            </span>
 
             {activeTool === 'wall' && (
-              <div className="flex items-center gap-1.5 pl-2 border-l border-slate-700">
-                <label className="text-slate-400">Thickness:</label>
+              <div className={`flex items-center gap-1.5 pl-2 border-l ${theme === 'light' ? 'border-slate-300' : 'border-slate-700'}`}>
+                <label className={theme === 'light' ? 'text-slate-600' : 'text-slate-400'}>Thickness:</label>
                 <input
                   type="number"
                   step="0.05"
@@ -3729,7 +3938,11 @@ export default function App() {
                     const w = parseLengthToWorld(e.target.value);
                     if (w && w > 0) setDefaultWallThickness(w);
                   }}
-                  className="w-16 bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-slate-100 font-mono"
+                  className={`w-16 border rounded px-1.5 py-0.5 font-mono ${
+                    theme === 'light'
+                      ? 'bg-slate-100 border-slate-300 text-slate-900'
+                      : 'bg-slate-950 border-slate-700 text-slate-100'
+                  }`}
                 />
                 <span className="text-slate-500">{UNIT_CONFIG[unit].short}</span>
               </div>
@@ -3952,7 +4165,7 @@ export default function App() {
                     onClick={() => {
                       commitElements([]);
                       setSelectedIds([]);
-                      clearSessionInIndexedDB().catch(() => {});
+                      clearSessionInIndexedDB().catch(() => { });
                       setConfirmClear(false);
                       triggerToast('New blank drawing created');
                     }}
@@ -4009,11 +4222,10 @@ export default function App() {
                           <button
                             key={orient}
                             onClick={() => setPrintConfig({ ...printConfig, orientation: orient })}
-                            className={`py-1.5 rounded border capitalize font-medium ${
-                              printConfig.orientation === orient
-                                ? 'bg-cyan-500/20 border-cyan-500 text-cyan-300'
-                                : 'bg-slate-950 border-slate-800 text-slate-400'
-                            }`}
+                            className={`py-1.5 rounded border capitalize font-medium ${printConfig.orientation === orient
+                              ? 'bg-cyan-500/20 border-cyan-500 text-cyan-300'
+                              : 'bg-slate-950 border-slate-800 text-slate-400'
+                              }`}
                           >
                             {orient}
                           </button>
@@ -4114,134 +4326,204 @@ export default function App() {
         </main>
 
         {/* RIGHT INSPECTOR, CUSTOM LAYERS & BOQ PANEL */}
-        <aside className="w-72 sm:w-80 bg-slate-900 border-l border-slate-800 flex flex-col shrink-0 z-10">
-          <div className="grid grid-cols-3 border-b border-slate-800 bg-slate-950/50 text-xs font-medium">
-            <button
-              onClick={() => setRightTab('inspector')}
-              className={`flex items-center justify-center gap-1.5 py-2.5 border-b-2 transition ${
-                rightTab === 'inspector'
-                  ? 'border-cyan-400 text-cyan-300 bg-slate-900'
-                  : 'border-transparent text-slate-400 hover:text-slate-200'
+       {!isFocusMode && (
+          <aside
+            className={`w-72 sm:w-80 border-l flex flex-col shrink-0 z-10 ${
+              theme === 'light'
+                ? 'bg-white border-slate-200 text-slate-800'
+                : 'bg-slate-900 border-slate-800 text-slate-200'
+            }`}
+          >
+            <div
+              className={`grid grid-cols-3 border-b text-xs font-medium ${
+                theme === 'light'
+                  ? 'border-slate-200 bg-slate-50'
+                  : 'border-slate-800 bg-slate-950/50'
               }`}
             >
-              <Sliders className="w-3.5 h-3.5" />
-              <span>Inspector</span>
-            </button>
-            <button
-              onClick={() => setRightTab('layers')}
-              className={`flex items-center justify-center gap-1.5 py-2.5 border-b-2 transition ${
-                rightTab === 'layers'
-                  ? 'border-cyan-400 text-cyan-300 bg-slate-900'
-                  : 'border-transparent text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>Layers</span>
-            </button>
-            <button
-              onClick={() => setRightTab('boq')}
-              className={`flex items-center justify-center gap-1.5 py-2.5 border-b-2 transition ${
-                rightTab === 'boq'
-                  ? 'border-cyan-400 text-cyan-300 bg-slate-900'
-                  : 'border-transparent text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Calculator className="w-3.5 h-3.5" />
-              <span>BOQ</span>
-            </button>
-          </div>
+              <button
+                onClick={() => setRightTab('inspector')}
+                className={`flex items-center justify-center gap-1.5 py-2.5 border-b-2 transition ${rightTab === 'inspector'
+                  ? theme === 'light'
+                    ? 'border-cyan-600 text-cyan-700 bg-white'
+                    : 'border-cyan-400 text-cyan-300 bg-slate-900'
+                  : theme === 'light'
+                    ? 'border-transparent text-slate-600 hover:text-slate-900'
+                    : 'border-transparent text-slate-400 hover:text-slate-200'
+                  }`}
+              >
+                <Sliders className="w-3.5 h-3.5" />
+                <span>Inspector</span>
+              </button>
+              <button
+                onClick={() => setRightTab('layers')}
+                className={`flex items-center justify-center gap-1.5 py-2.5 border-b-2 transition ${rightTab === 'layers'
+                  ? theme === 'light'
+                    ? 'border-cyan-600 text-cyan-700 bg-white'
+                    : 'border-cyan-400 text-cyan-300 bg-slate-900'
+                  : theme === 'light'
+                    ? 'border-transparent text-slate-600 hover:text-slate-900'
+                    : 'border-transparent text-slate-400 hover:text-slate-200'
+                  }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>Layers</span>
+              </button>
+              <button
+                onClick={() => setRightTab('boq')}
+                className={`flex items-center justify-center gap-1.5 py-2.5 border-b-2 transition ${rightTab === 'boq'
+                  ? theme === 'light'
+                    ? 'border-cyan-600 text-cyan-700 bg-white'
+                    : 'border-cyan-400 text-cyan-300 bg-slate-900'
+                  : theme === 'light'
+                    ? 'border-transparent text-slate-600 hover:text-slate-900'
+                    : 'border-transparent text-slate-400 hover:text-slate-200'
+                  }`}
+              >
+                <Calculator className="w-3.5 h-3.5" />
+                <span>BOQ</span>
+              </button>
+            </div>
 
-          <div className="flex-1 overflow-y-auto p-3.5 space-y-4 text-xs">
-            {/* TAB 1: INSPECTOR, TRANSFORMS (ROTATE/SCALE) & DIMENSION STYLES */}
-            {rightTab === 'inspector' && (
-              <>
-                {selectedElements.length > 0 ? (
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-                      <div>
-                        <span className="text-[10px] uppercase tracking-wider text-cyan-400 font-bold">
-                          {selectedElements.length > 1
-                            ? `Multi-Selection (${selectedElements.length})`
-                            : 'Selected Entity'}
-                        </span>
-                        <h3 className="text-sm font-semibold text-slate-100 capitalize">
-                          {singleSelected ? singleSelected.type : 'Multiple CAD Objects'}
-                        </h3>
+            <div className="flex-1 overflow-y-auto p-3.5 space-y-4 text-xs">
+              {/* TAB 1: INSPECTOR, TRANSFORMS (ROTATE/SCALE) & DIMENSION STYLES */}
+              {rightTab === 'inspector' && (
+                <>
+                  {selectedElements.length > 0 ? (
+                    <div className="space-y-3">
+                      <div
+                        className={`flex items-center justify-between pb-2 border-b ${
+                          theme === 'light' ? 'border-slate-200' : 'border-slate-800'
+                        }`}
+                      >
+                        <div>
+                          <span
+                            className={`text-[10px] uppercase tracking-wider font-bold ${
+                              theme === 'light' ? 'text-cyan-700' : 'text-cyan-400'
+                            }`}
+                          >
+                            {selectedElements.length > 1
+                              ? `Multi-Selection (${selectedElements.length})`
+                              : 'Selected Entity'}
+                          </span>
+                          <h3
+                            className={`text-sm font-semibold capitalize ${
+                              theme === 'light' ? 'text-slate-900' : 'text-slate-100'
+                            }`}
+                          >
+                            {singleSelected ? singleSelected.type : 'Multiple CAD Objects'}
+                          </h3>
+                        </div>
+                        <button
+                          onClick={() => {
+                            const unlockedIds = new Set(
+                              selectedElements
+                                .filter((el) => !layers[el.layer]?.locked)
+                                .map((el) => el.id)
+                            );
+                            if (unlockedIds.size === 0) return triggerToast('Layer is locked');
+                            commitElements(elements.filter((el) => !unlockedIds.has(el.id)));
+                            setSelectedIds([]);
+                          }}
+                          className="p-1.5 rounded bg-rose-500/15 text-rose-500 hover:bg-rose-500/25 border border-rose-500/30"
+                          title="Delete Selected"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
-                      <button
-                        onClick={() => {
-                          const unlockedIds = new Set(
-                            selectedElements
-                              .filter((el) => !layers[el.layer]?.locked)
-                              .map((el) => el.id)
-                          );
-                          if (unlockedIds.size === 0) return triggerToast('Layer is locked');
-                          commitElements(elements.filter((el) => !unlockedIds.has(el.id)));
-                          setSelectedIds([]);
-                        }}
-                        className="p-1.5 rounded bg-rose-500/15 text-rose-400 hover:bg-rose-500/25 border border-rose-500/30"
-                        title="Delete Selected"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
 
-                    {/* Move Selected Object(s) Between Layers (Phase 1 #8) */}
-                    <div>
-                      <label className="block text-[11px] text-slate-400 mb-1">Assigned Layer</label>
-                      <select
-                        value={singleSelected ? singleSelected.layer : ''}
-                        onChange={(e) => {
-                          if (e.target.value) moveSelectedToLayer(e.target.value);
-                        }}
-                        className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100"
-                      >
-                        {!singleSelected && <option value="">— Mixed Layers (Select to Move) —</option>}
-                        {Object.values(layers).map((lyr) => (
-                          <option key={lyr.id} value={lyr.id}>
-                            {lyr.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                      {/* Move Selected Object(s) Between Layers (Phase 1 #8) */}
+                      <div>
+                        <label
+                          className={`block text-[11px] mb-1 ${
+                            theme === 'light' ? 'text-slate-600' : 'text-slate-400'
+                          }`}
+                        >
+                          Assigned Layer
+                        </label>
+                        <select
+                          value={singleSelected ? singleSelected.layer : ''}
+                          onChange={(e) => {
+                            if (e.target.value) moveSelectedToLayer(e.target.value);
+                          }}
+                          className={`w-full border rounded px-2 py-1.5 ${
+                            theme === 'light'
+                              ? 'bg-slate-50 border-slate-300 text-slate-900'
+                              : 'bg-slate-950 border-slate-700 text-slate-100'
+                          }`}
+                        >
+                          {!singleSelected && <option value="">— Mixed Layers (Select to Move) —</option>}
+                          {Object.values(layers).map((lyr) => (
+                            <option key={lyr.id} value={lyr.id}>
+                              {lyr.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
 
                     {/* Rotate & Scale Transform Controls (Phase 1 #2) */}
-                    <div className="bg-slate-950/90 border border-slate-800 rounded-lg p-2.5 space-y-2">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                    <div
+                      className={`border rounded-lg p-2.5 space-y-2 ${
+                        theme === 'light'
+                          ? 'bg-slate-50 border-slate-200'
+                          : 'bg-slate-950/90 border-slate-800'
+                      }`}
+                    >
+                      <span
+                        className={`text-[10px] font-bold uppercase tracking-wider block ${
+                          theme === 'light' ? 'text-slate-600' : 'text-slate-400'
+                        }`}
+                      >
                         Precision Transforms
                       </span>
                       <div className="flex items-center gap-1.5">
-                        <RotateCw className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                        <RotateCw className={`w-3.5 h-3.5 shrink-0 ${theme === 'light' ? 'text-cyan-700' : 'text-cyan-400'}`} />
                         <input
                           type="number"
                           value={rotateAngleInput}
                           onChange={(e) => setRotateAngleInput(e.target.value)}
-                          className="w-16 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 font-mono text-slate-100"
+                          className={`w-16 border rounded px-1.5 py-1 font-mono ${
+                            theme === 'light'
+                              ? 'bg-white border-slate-300 text-slate-900'
+                              : 'bg-slate-900 border-slate-700 text-slate-100'
+                          }`}
                           placeholder="Deg"
                         />
                         <span className="text-slate-500">°</span>
                         <button
                           onClick={() => handleRotateSelection(parseFloat(rotateAngleInput))}
-                          className="flex-1 py-1 px-2 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium"
+                          className={`flex-1 py-1 px-2 rounded font-medium transition ${
+                            theme === 'light'
+                              ? 'bg-slate-200 hover:bg-slate-300 text-slate-900'
+                              : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                          }`}
                         >
                           Rotate
                         </button>
                       </div>
 
                       <div className="flex items-center gap-1.5">
-                        <Scaling className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <Scaling className={`w-3.5 h-3.5 shrink-0 ${theme === 'light' ? 'text-amber-700' : 'text-amber-400'}`} />
                         <input
                           type="number"
                           step="0.1"
                           value={scaleFactorInput}
                           onChange={(e) => setScaleFactorInput(e.target.value)}
-                          className="w-16 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 font-mono text-slate-100"
+                          className={`w-16 border rounded px-1.5 py-1 font-mono ${
+                            theme === 'light'
+                              ? 'bg-white border-slate-300 text-slate-900'
+                              : 'bg-slate-900 border-slate-700 text-slate-100'
+                          }`}
                           placeholder="Factor"
                         />
                         <span className="text-slate-500">×</span>
                         <button
                           onClick={() => handleScaleSelection(parseFloat(scaleFactorInput))}
-                          className="flex-1 py-1 px-2 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium"
+                          className={`flex-1 py-1 px-2 rounded font-medium transition ${
+                            theme === 'light'
+                              ? 'bg-slate-200 hover:bg-slate-300 text-slate-900'
+                              : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                          }`}
                         >
                           Scale
                         </button>
@@ -4256,7 +4538,11 @@ export default function App() {
                         <div className="space-y-2.5">
                           <div className="grid grid-cols-2 gap-2">
                             <div>
-                              <label className="block text-[11px] text-slate-400 mb-1">
+                              <label
+                                className={`block text-[11px] mb-1 ${
+                                  theme === 'light' ? 'text-slate-600' : 'text-slate-400'
+                                }`}
+                              >
                                 Length ({UNIT_CONFIG[unit].short})
                               </label>
                               <input
@@ -4275,11 +4561,21 @@ export default function App() {
                                   const w = parseLengthToWorld(e.target.value);
                                   if (w && w > 0) updateSelectedSegmentLength(w);
                                 }}
-                                className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 font-mono text-slate-100"
+                                className={`w-full border rounded px-2 py-1.5 font-mono ${
+                                  theme === 'light'
+                                    ? 'bg-slate-50 border-slate-300 text-slate-900'
+                                    : 'bg-slate-950 border-slate-700 text-slate-100'
+                                }`}
                               />
                             </div>
                             <div>
-                              <label className="block text-[11px] text-slate-400 mb-1">Angle (°)</label>
+                              <label
+                                className={`block text-[11px] mb-1 ${
+                                  theme === 'light' ? 'text-slate-600' : 'text-slate-400'
+                                }`}
+                              >
+                                Angle (°)
+                              </label>
                               <input
                                 type="number"
                                 step="1"
@@ -4294,7 +4590,11 @@ export default function App() {
                                   360
                                 ).toFixed(1)}
                                 onChange={(e) => updateSelectedSegmentAngle(parseFloat(e.target.value))}
-                                className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 font-mono text-slate-100"
+                                className={`w-full border rounded px-2 py-1.5 font-mono ${
+                                  theme === 'light'
+                                    ? 'bg-slate-50 border-slate-300 text-slate-900'
+                                    : 'bg-slate-950 border-slate-700 text-slate-100'
+                                }`}
                               />
                             </div>
                           </div>
@@ -4302,7 +4602,11 @@ export default function App() {
                           {singleSelected.type === 'wall' && (
                             <div className="grid grid-cols-2 gap-2">
                               <div>
-                                <label className="block text-[11px] text-slate-400 mb-1">
+                                <label
+                                  className={`block text-[11px] mb-1 ${
+                                    theme === 'light' ? 'text-slate-600' : 'text-slate-400'
+                                  }`}
+                                >
                                   Thickness ({UNIT_CONFIG[unit].short})
                                 </label>
                                 <input
@@ -4313,11 +4617,19 @@ export default function App() {
                                     const w = parseLengthToWorld(e.target.value);
                                     if (w && w > 0) updateSingleElement({ thickness: w });
                                   }}
-                                  className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 font-mono text-slate-100"
+                                  className={`w-full border rounded px-2 py-1.5 font-mono ${
+                                    theme === 'light'
+                                      ? 'bg-slate-50 border-slate-300 text-slate-900'
+                                      : 'bg-slate-950 border-slate-700 text-slate-100'
+                                  }`}
                                 />
                               </div>
                               <div>
-                                <label className="block text-[11px] text-slate-400 mb-1">
+                                <label
+                                  className={`block text-[11px] mb-1 ${
+                                    theme === 'light' ? 'text-slate-600' : 'text-slate-400'
+                                  }`}
+                                >
                                   Height ({UNIT_CONFIG[unit].short})
                                 </label>
                                 <input
@@ -4328,20 +4640,33 @@ export default function App() {
                                     const h = parseLengthToWorld(e.target.value);
                                     if (h && h > 0) updateSingleElement({ height: h });
                                   }}
-                                  className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 font-mono text-slate-100"
+                                  className={`w-full border rounded px-2 py-1.5 font-mono ${
+                                    theme === 'light'
+                                      ? 'bg-slate-50 border-slate-300 text-slate-900'
+                                      : 'bg-slate-950 border-slate-700 text-slate-100'
+                                  }`}
                                 />
                               </div>
                             </div>
                           )}
-
                           {singleSelected.type === 'beam' && (
                             <div>
-                              <label className="block text-[11px] text-slate-400 mb-1">Beam Callout</label>
+                              <label
+                                className={`block text-[11px] mb-1 ${
+                                  theme === 'light' ? 'text-slate-600' : 'text-slate-400'
+                                }`}
+                              >
+                                Beam Callout
+                              </label>
                               <input
                                 type="text"
                                 value={singleSelected.label || ''}
                                 onChange={(e) => updateSingleElement({ label: e.target.value })}
-                                className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 font-mono text-slate-100"
+                                className={`w-full border rounded px-2 py-1.5 font-mono ${
+                                  theme === 'light'
+                                    ? 'bg-slate-50 border-slate-300 text-slate-900'
+                                    : 'bg-slate-950 border-slate-700 text-slate-100'
+                                }`}
                               />
                             </div>
                           )}
@@ -4353,7 +4678,11 @@ export default function App() {
                       <div className="space-y-2.5">
                         <div className="grid grid-cols-2 gap-2">
                           <div>
-                            <label className="block text-[11px] text-slate-400 mb-1">
+                            <label
+                              className={`block text-[11px] mb-1 ${
+                                theme === 'light' ? 'text-slate-600' : 'text-slate-400'
+                              }`}
+                            >
                               X ({UNIT_CONFIG[unit].short})
                             </label>
                             <input
@@ -4364,11 +4693,19 @@ export default function App() {
                                 const nx = parseLengthToWorld(e.target.value);
                                 if (nx !== null) updateSingleElement({ x: nx });
                               }}
-                              className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 font-mono text-slate-100"
+                              className={`w-full border rounded px-2 py-1.5 font-mono ${
+                                theme === 'light'
+                                  ? 'bg-slate-50 border-slate-300 text-slate-900'
+                                  : 'bg-slate-950 border-slate-700 text-slate-100'
+                              }`}
                             />
                           </div>
                           <div>
-                            <label className="block text-[11px] text-slate-400 mb-1">
+                            <label
+                              className={`block text-[11px] mb-1 ${
+                                theme === 'light' ? 'text-slate-600' : 'text-slate-400'
+                              }`}
+                            >
                               Y ({UNIT_CONFIG[unit].short})
                             </label>
                             <input
@@ -4379,17 +4716,31 @@ export default function App() {
                                 const ny = parseLengthToWorld(e.target.value);
                                 if (ny !== null) updateSingleElement({ y: ny });
                               }}
-                              className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 font-mono text-slate-100"
+                              className={`w-full border rounded px-2 py-1.5 font-mono ${
+                                theme === 'light'
+                                  ? 'bg-slate-50 border-slate-300 text-slate-900'
+                                  : 'bg-slate-950 border-slate-700 text-slate-100'
+                              }`}
                             />
                           </div>
                         </div>
 
                         <div>
-                          <label className="block text-[11px] text-slate-400 mb-1">Section Profile</label>
+                          <label
+                            className={`block text-[11px] mb-1 ${
+                              theme === 'light' ? 'text-slate-600' : 'text-slate-400'
+                            }`}
+                          >
+                            Section Profile
+                          </label>
                           <select
                             value={singleSelected.shape || 'rect'}
                             onChange={(e) => updateSingleElement({ shape: e.target.value })}
-                            className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100"
+                            className={`w-full border rounded px-2 py-1.5 ${
+                              theme === 'light'
+                                ? 'bg-slate-50 border-slate-300 text-slate-900'
+                                : 'bg-slate-950 border-slate-700 text-slate-100'
+                            }`}
                           >
                             <option value="rect">Rectangular Column</option>
                             <option value="circle">Circular Column</option>
@@ -4398,7 +4749,11 @@ export default function App() {
 
                         <div className="grid grid-cols-2 gap-2">
                           <div>
-                            <label className="block text-[11px] text-slate-400 mb-1">
+                            <label
+                              className={`block text-[11px] mb-1 ${
+                                theme === 'light' ? 'text-slate-600' : 'text-slate-400'
+                              }`}
+                            >
                               Width ({UNIT_CONFIG[unit].short})
                             </label>
                             <input
@@ -4409,12 +4764,20 @@ export default function App() {
                                 const w = parseLengthToWorld(e.target.value);
                                 if (w && w > 0) updateSingleElement({ width: w });
                               }}
-                              className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 font-mono text-slate-100"
+                              className={`w-full border rounded px-2 py-1.5 font-mono ${
+                                theme === 'light'
+                                  ? 'bg-slate-50 border-slate-300 text-slate-900'
+                                  : 'bg-slate-950 border-slate-700 text-slate-100'
+                              }`}
                             />
                           </div>
                           {singleSelected.shape !== 'circle' && (
                             <div>
-                              <label className="block text-[11px] text-slate-400 mb-1">
+                              <label
+                                className={`block text-[11px] mb-1 ${
+                                  theme === 'light' ? 'text-slate-600' : 'text-slate-400'
+                                }`}
+                              >
                                 Depth ({UNIT_CONFIG[unit].short})
                               </label>
                               <input
@@ -4425,7 +4788,11 @@ export default function App() {
                                   const d = parseLengthToWorld(e.target.value);
                                   if (d && d > 0) updateSingleElement({ depth: d });
                                 }}
-                                className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 font-mono text-slate-100"
+                                className={`w-full border rounded px-2 py-1.5 font-mono ${
+                                  theme === 'light'
+                                    ? 'bg-slate-50 border-slate-300 text-slate-900'
+                                    : 'bg-slate-950 border-slate-700 text-slate-100'
+                                }`}
                               />
                             </div>
                           )}
@@ -4564,11 +4931,10 @@ export default function App() {
                               <button
                                 key={swatch}
                                 onClick={() => updateSingleElement({ color: swatch })}
-                                className={`w-5 h-5 rounded-full border-2 transition ${
-                                  singleSelected.color === swatch
-                                    ? 'border-white scale-110'
-                                    : 'border-transparent opacity-80 hover:opacity-100'
-                                }`}
+                                className={`w-5 h-5 rounded-full border-2 transition ${singleSelected.color === swatch
+                                  ? 'border-white scale-110'
+                                  : 'border-transparent opacity-80 hover:opacity-100'
+                                  }`}
                                 style={{ backgroundColor: swatch }}
                               />
                             )
@@ -4799,9 +5165,8 @@ export default function App() {
                                   [layer.id]: { ...layer, visible: !layer.visible }
                                 }))
                               }
-                              className={`p-1 rounded ${
-                                layer.visible ? 'text-cyan-400' : 'text-slate-600'
-                              }`}
+                              className={`p-1 rounded ${layer.visible ? 'text-cyan-400' : 'text-slate-600'
+                                }`}
                               title={layer.visible ? 'Hide Layer' : 'Show Layer'}
                             >
                               {layer.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
@@ -4813,9 +5178,8 @@ export default function App() {
                                   [layer.id]: { ...layer, locked: !layer.locked }
                                 }))
                               }
-                              className={`p-1 rounded ${
-                                layer.locked ? 'text-amber-400' : 'text-slate-500'
-                              }`}
+                              className={`p-1 rounded ${layer.locked ? 'text-amber-400' : 'text-slate-500'
+                                }`}
                               title={layer.locked ? 'Unlock Layer' : 'Lock Layer'}
                             >
                               {layer.locked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
@@ -4931,6 +5295,7 @@ export default function App() {
             )}
           </div>
         </aside>
+        )}
       </div>
 
       {/* ==================================================================== */}
@@ -4966,11 +5331,10 @@ export default function App() {
               {projectsList.map((proj) => (
                 <div
                   key={proj.projectId}
-                  className={`p-3 rounded-lg border flex items-center justify-between gap-2 ${
-                    proj.projectId === activeProjectId
-                      ? 'bg-cyan-500/10 border-cyan-500/50'
-                      : 'bg-slate-950 border-slate-800'
-                  }`}
+                  className={`p-3 rounded-lg border flex items-center justify-between gap-2 ${proj.projectId === activeProjectId
+                    ? 'bg-cyan-500/10 border-cyan-500/50'
+                    : 'bg-slate-950 border-slate-800'
+                    }`}
                 >
                   <div>
                     <div className="font-semibold text-slate-100 flex items-center gap-2">
@@ -5019,7 +5383,7 @@ export default function App() {
         </div>
       )}
 
-      {authModalOpen && (
+{authModalOpen && (
         <div className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center z-50 p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-xl w-full max-w-md shadow-2xl overflow-hidden text-xs">
             <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
@@ -5038,6 +5402,51 @@ export default function App() {
             </div>
 
             <div className="p-4 space-y-4">
+              {toastMessage && (
+                <div className="relative z-[60] px-3 py-2 rounded-lg border border-cyan-500/40 bg-cyan-950/90 text-cyan-200 text-[11px] font-medium flex items-center justify-between gap-2 shadow-lg">
+                  <span>{toastMessage}</span>
+                  <button
+                    type="button"
+                    onClick={() => setToastMessage(null)}
+                    className="text-cyan-300 hover:text-white text-xs px-1"
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between bg-slate-900/90 border border-slate-800 rounded-lg px-3 py-2">
+                <div>
+                  <div className="font-semibold text-slate-100">
+                    {currentUser?.name || 'Default User'}
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    {currentUser?.isCloudAuthenticated
+                      ? `${currentUser.email} • Role: ${currentUser.role}`
+                      : 'Guest session — draft locally or sign in to sync cloud projects'}
+                  </div>
+                </div>
+                {currentUser?.isCloudAuthenticated && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCurrentUser({
+                        id: 'usr_guest_default',
+                        name: 'Default User',
+                        email: '',
+                        role: 'engineer',
+                        isCloudAuthenticated: false
+                      });
+                      setCloudSyncStatus('local');
+                      triggerToast('Switched back to Default User');
+                    }}
+                    className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-amber-300 transition"
+                  >
+                    Sign Out
+                  </button>
+                )}
+              </div>
+
               <form
                 onSubmit={handleCloudAuthSubmit}
                 className="bg-slate-950 border border-slate-800 rounded-lg p-3 space-y-2.5"
@@ -5045,25 +5454,23 @@ export default function App() {
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-emerald-400">
                     {currentUser?.isCloudAuthenticated
-                      ? `Connected to PostgreSQL (${cloudSyncStatus.toUpperCase()})`
+                      ? `(${cloudSyncStatus.toUpperCase()})`
                       : 'Cloud PostgreSQL Sign In / Register'}
                   </span>
                   <div className="flex gap-1 text-[10px]">
                     <button
                       type="button"
                       onClick={() => setAuthForm({ ...authForm, mode: 'login' })}
-                      className={`px-2 py-0.5 rounded ${
-                        authForm.mode === 'login' ? 'bg-cyan-600 text-white' : 'bg-slate-800 text-slate-400'
-                      }`}
+                      className={`px-2 py-0.5 rounded ${authForm.mode === 'login' ? 'bg-cyan-600 text-white' : 'bg-slate-800 text-slate-400'
+                        }`}
                     >
                       Login
                     </button>
                     <button
                       type="button"
                       onClick={() => setAuthForm({ ...authForm, mode: 'register' })}
-                      className={`px-2 py-0.5 rounded ${
-                        authForm.mode === 'register' ? 'bg-cyan-600 text-white' : 'bg-slate-800 text-slate-400'
-                      }`}
+                      className={`px-2 py-0.5 rounded ${authForm.mode === 'register' ? 'bg-cyan-600 text-white' : 'bg-slate-800 text-slate-400'
+                        }`}
                     >
                       Register
                     </button>
@@ -5119,23 +5526,25 @@ export default function App() {
                   {authLoading
                     ? 'Connecting...'
                     : authForm.mode === 'register'
-                    ? 'Create PostgreSQL Account'
-                    : 'Sign In & Sync Projects'}
+                      ? 'Create PostgreSQL Account'
+                      : 'Sign In & Sync Projects'}
                 </button>
               </form>
 
               <div className="bg-slate-950 border border-slate-800 rounded-lg p-3 flex items-center justify-between">
                 <div>
-                  <div className="font-semibold text-slate-100">{currentUser?.name}</div>
-                  <div className="text-slate-400">{currentUser?.email}</div>
+                  <div className="font-semibold text-slate-100">{currentUser?.name || 'Default User'}</div>
+                  <div className="text-slate-400">{currentUser?.email || 'Local guest mode'}</div>
                 </div>
                 <select
                   value={currentUser?.role}
                   onChange={(e) => {
                     const updated = { ...currentUser, role: e.target.value };
                     setCurrentUser(updated);
-                    localStorage.setItem(AUTH_STORE_KEY, JSON.stringify(updated));
-                    appendAuditLog(`Switched RBAC role to ${e.target.value.toUpperCase()}`);
+                    if (currentUser?.isCloudAuthenticated) {
+                      localStorage.setItem(AUTH_STORE_KEY, JSON.stringify(updated));
+                      appendAuditLog(`Switched RBAC role to ${e.target.value.toUpperCase()}`);
+                    }
                     triggerToast(`Role set to ${e.target.value.toUpperCase()}`);
                   }}
                   className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-cyan-300 font-semibold uppercase"
@@ -5181,15 +5590,29 @@ export default function App() {
                   <span className="font-semibold text-slate-300 flex items-center gap-1">
                     <History className="w-3.5 h-3.5 text-cyan-400" /> Recent Activity Logs
                   </span>
-                  <span className="text-[10px] text-slate-500">{auditLogs.length} events</span>
+                  <span className="text-[10px] text-slate-500">
+                    {currentUser?.isCloudAuthenticated
+                      ? `${auditLogs.filter((l) => l.user === currentUser.name).length} events`
+                      : '0 events'}
+                  </span>
                 </div>
                 <div className="bg-slate-950 border border-slate-800 rounded-lg p-2 max-h-32 overflow-y-auto space-y-1 font-mono text-[10px]">
-                  {auditLogs.map((log) => (
-                    <div key={log.id} className="text-slate-400">
-                      <span className="text-slate-500">[{log.time}]</span>{' '}
-                      <span className="text-cyan-400">{log.user}:</span> {log.action}
+                  {!currentUser?.isCloudAuthenticated ? (
+                    <div className="text-slate-500">
+                      Sign in to view your account activity log.
                     </div>
-                  ))}
+                  ) : auditLogs.filter((log) => log.user === currentUser.name).length === 0 ? (
+                    <div className="text-slate-500">No recent activity for {currentUser.name}.</div>
+                  ) : (
+                    auditLogs
+                      .filter((log) => log.user === currentUser.name)
+                      .map((log) => (
+                        <div key={log.id} className="text-slate-400">
+                          <span className="text-slate-500">[{log.time}]</span>{' '}
+                          <span className="text-cyan-400">{log.user}:</span> {log.action}
+                        </div>
+                      ))
+                  )}
                 </div>
               </div>
             </div>
@@ -5219,9 +5642,8 @@ export default function App() {
 
         <div className="flex items-center gap-2 shrink-0">
           <span
-            className={`px-1.5 rounded text-[10px] ${
-              isOnline ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
-            }`}
+            className={`px-1.5 rounded text-[10px] ${isOnline ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/20 text-amber-300'
+              }`}
           >
             {isOnline ? 'ONLINE' : 'OFFLINE SAFE'}
           </span>
@@ -5239,7 +5661,92 @@ export default function App() {
           <span className="text-slate-300">{Math.round(viewport.zoom * 100)}%</span>
         </div>
       </footer>
+      {feedbackOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleFeedbackSubmit}
+            className="w-full max-w-md rounded-lg bg-slate-900 border border-slate-700 p-4 text-slate-100 space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-cyan-400">SKCAD Beta Feedback</h3>
+              <button
+                type="button"
+                onClick={() => setFeedbackOpen(false)}
+                className="text-xs text-slate-400 hover:text-white"
+              >
+                Close
+              </button>
+            </div>
 
+            <div className="grid grid-cols-3 gap-2 text-xs">
+              {[
+                { id: 'bug', label: 'Bug / Issue' },
+                { id: 'feature', label: 'Feature Idea' },
+                { id: 'ux', label: 'UI / Drafting' },
+              ].map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setFeedbackType(item.id)}
+                  className={`py-1.5 rounded border ${feedbackType === item.id
+                      ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                      : 'bg-slate-800 border-slate-700 text-slate-300'
+                    }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            <input
+              type="text"
+              required
+              placeholder="Short summary (e.g., Beam label overlap on 12m span)"
+              value={feedbackTitle}
+              onChange={(e) => setFeedbackTitle(e.target.value)}
+              className="w-full rounded bg-slate-800 border border-slate-700 px-2.5 py-1.5 text-xs text-white"
+            />
+
+            <textarea
+              rows={4}
+              required
+              placeholder="Steps to reproduce, IS code/BOQ expectation, or suggestion..."
+              value={feedbackDesc}
+              onChange={(e) => setFeedbackDesc(e.target.value)}
+              className="w-full rounded bg-slate-800 border border-slate-700 px-2.5 py-1.5 text-xs text-white"
+            />
+
+            <input
+              type="email"
+              placeholder="Your email (optional, if you want a reply)"
+              value={feedbackEmail}
+              onChange={(e) => setFeedbackEmail(e.target.value)}
+              className="w-full rounded bg-slate-800 border border-slate-700 px-2.5 py-1.5 text-xs text-white"
+            />
+
+            {feedbackStatus && (
+              <p className="text-xs text-emerald-300">{feedbackStatus}</p>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setFeedbackOpen(false)}
+                className="px-3 py-1.5 rounded bg-slate-800 text-xs text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={feedbackSubmitting}
+                className="px-3 py-1.5 rounded bg-cyan-500 hover:bg-cyan-400 text-xs font-semibold text-slate-950 disabled:opacity-50"
+              >
+                {feedbackSubmitting ? 'Sending...' : 'Submit Feedback'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
       {/* UNIFIED EMBEDDED CIVIL/MEP LIBRARY & ENTERPRISE SUITE OVERLAY */}
       {enterpriseDrawerOpen && (
         <div className="fixed inset-0 bg-slate-950/85 backdrop-blur-xs z-50 flex items-center justify-center p-4">
@@ -5259,25 +5766,19 @@ export default function App() {
               </button>
             </div>
 
-            <div className="bg-slate-950/60 border-b border-slate-800 px-4 flex gap-3">
-              {[
-                { id: 'libraries', label: 'Stairs, Footings & MEP Symbols' },
-                { id: 'backend', label: 'PostgreSQL / Prisma & RBAC Blueprint' },
-                { id: 'qa', label: 'Production QA & Full Backup' }
-              ].map((t) => (
-                <button
-                  key={t.id}
-                  onClick={() => setEnterpriseTab(t.id)}
-                  className={`py-2.5 font-semibold border-b-2 transition ${
-                    enterpriseTab === t.id
-                      ? 'border-cyan-400 text-cyan-300'
-                      : 'border-transparent text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
+           <div className="bg-slate-950/60 border-b border-slate-800 px-4 flex gap-3">
+  <button
+    type="button"
+    onClick={() => setEnterpriseTab('libraries')}
+    className={`py-2.5 font-semibold border-b-2 transition ${
+      enterpriseTab === 'libraries'
+        ? 'border-cyan-400 text-cyan-300'
+        : 'border-transparent text-slate-400 hover:text-slate-200'
+    }`}
+  >
+    Stairs, Footings & MEP Symbols
+  </button>
+</div>
 
             <div className="p-4 overflow-y-auto space-y-4">
               {enterpriseTab === 'libraries' && (
@@ -5460,7 +5961,7 @@ export default function App() {
                     <span className="text-[11px] text-emerald-400 font-mono">PostgreSQL + Prisma Ready</span>
                   </div>
                   <pre className="bg-slate-950 border border-slate-800 rounded-lg p-3 font-mono text-[11px] text-slate-300 overflow-x-auto">
-{`model Project {
+                    {`model Project {
   id        String   @id @default(cuid())
   name      String
   unit      String   @default("m")

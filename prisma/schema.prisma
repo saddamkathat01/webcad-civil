@@ -44,3 +44,14 @@ user      User     @relation(fields: [userId], references: [id], onDelete: Casca
 action    String
 createdAt DateTime @default(now())
 }
+
+model Feedback {
+  id          String   @id @default(cuid())
+  type        String   @default("bug") // "bug" | "feature" | "ux"
+  title       String
+  description String
+  pageUrl     String?
+  userEmail   String?
+  status      String   @default("open")
+  createdAt   DateTime @default(now())
+}
