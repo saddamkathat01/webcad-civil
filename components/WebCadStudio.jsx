@@ -256,11 +256,13 @@ const createInitialElements = () => [
   { id: 'win2', type: 'window', layer: 'openings', x: 650, y: 0, width: 120, angle: 0 },
   { id: 'win3', type: 'window', layer: 'openings', x: 800, y: 200, width: 140, angle: 90 },
 
-  {
+ {
     id: 'area1',
     type: 'area',
     layer: 'dimensions',
     label: 'STRUCTURAL BAY A',
+    labelOffsetX: 0,
+    labelOffsetY: -65,
     points: [
       { x: 12.5, y: 12.5 },
       { x: 492.5, y: 12.5 },
@@ -273,6 +275,8 @@ const createInitialElements = () => [
     type: 'area',
     layer: 'dimensions',
     label: 'CONTROL ROOM B',
+    labelOffsetX: 0,
+    labelOffsetY: -85,
     points: [
       { x: 507.5, y: 12.5 },
       { x: 787.5, y: 12.5 },
@@ -456,9 +460,9 @@ export default function App() {
       const next = !prev;
       if (typeof document !== 'undefined') {
         if (next && document.documentElement.requestFullscreen) {
-          document.documentElement.requestFullscreen().catch(() => {});
+          document.documentElement.requestFullscreen().catch(() => { });
         } else if (!next && document.fullscreenElement && document.exitFullscreen) {
-          document.exitFullscreen().catch(() => {});
+          document.exitFullscreen().catch(() => { });
         }
       }
       return next;
@@ -2336,6 +2340,7 @@ export default function App() {
 
       // A. ROOM / AREA POLYGONS
       if (el.type === 'area' && el.points?.length >= 3) {
+        const isLight = theme === 'light';
         ctx.save();
         ctx.beginPath();
         el.points.forEach((pt, idx) => {
@@ -2343,29 +2348,60 @@ export default function App() {
           else ctx.lineTo(pt.x, pt.y);
         });
         ctx.closePath();
-        ctx.fillStyle = isSelected ? 'rgba(56, 189, 248, 0.24)' : 'rgba(56, 189, 248, 0.08)';
+        ctx.fillStyle = isSelected
+          ? isLight
+            ? 'rgba(2, 132, 199, 0.20)'
+            : 'rgba(56, 189, 248, 0.24)'
+          : isLight
+            ? 'rgba(2, 132, 199, 0.07)'
+            : 'rgba(56, 189, 248, 0.08)';
         ctx.fill();
-        ctx.strokeStyle = isSelected ? '#38bdf8' : effectiveColor;
+        ctx.strokeStyle = isSelected ? (isLight ? '#0284c7' : '#38bdf8') : effectiveColor;
         ctx.lineWidth = (isSelected ? 2 : 1) / viewport.zoom;
         ctx.setLineDash([6 / viewport.zoom, 4 / viewport.zoom]);
         ctx.stroke();
         ctx.setLineDash([]);
 
         const center = polygonCentroid(el.points);
+        const labelX = center.x + (el.labelOffsetX || 0);
+        const labelY = center.y + (el.labelOffsetY || 0);
         const { areaWorld, perimeterWorld } = calculatePolygonAreaAndPerimeter(el.points);
         const fontSize = 12 / viewport.zoom;
+
+        // Adjustable Area Name / Label
         ctx.font = `700 ${fontSize}px sans-serif`;
         ctx.textAlign = 'center';
-        ctx.fillStyle = '#e0f2fe';
-        ctx.fillText(el.label || 'ROOM', center.x, center.y - fontSize * 0.6);
+        ctx.fillStyle = isSelected
+          ? isLight
+            ? '#0369a1'
+            : '#38bdf8'
+          : isLight
+            ? '#0f172a'
+            : '#e0f2fe';
+        ctx.fillText(el.label || 'ROOM', labelX, labelY - fontSize * 0.6);
 
+        // Area & Perimeter Readouts
         ctx.font = `600 ${fontSize * 0.9}px monospace`;
-        ctx.fillStyle = '#38bdf8';
-        ctx.fillText(formatArea(areaWorld), center.x, center.y + fontSize * 0.6);
+        ctx.fillStyle = isLight ? '#0284c7' : '#38bdf8';
+        ctx.fillText(formatArea(areaWorld), labelX, labelY + fontSize * 0.6);
 
         ctx.font = `400 ${fontSize * 0.75}px monospace`;
-        ctx.fillStyle = '#94a3b8';
-        ctx.fillText(`P: ${formatLength(perimeterWorld)}`, center.x, center.y + fontSize * 1.65);
+        ctx.fillStyle = isLight ? '#475569' : '#94a3b8';
+        ctx.fillText(`P: ${formatLength(perimeterWorld)}`, labelX, labelY + fontSize * 1.65);
+
+        // Subtle guide line when user shifts label away from centroid
+        if (el.labelOffsetX || el.labelOffsetY) {
+          ctx.save();
+          ctx.strokeStyle = isLight ? 'rgba(2, 132, 199, 0.45)' : 'rgba(56, 189, 248, 0.45)';
+          ctx.lineWidth = 1 / viewport.zoom;
+          ctx.setLineDash([3 / viewport.zoom, 3 / viewport.zoom]);
+          ctx.beginPath();
+          ctx.moveTo(center.x, center.y);
+          ctx.lineTo(labelX, labelY);
+          ctx.stroke();
+          ctx.restore();
+        }
+
         ctx.restore();
       }
 
@@ -3356,10 +3392,14 @@ export default function App() {
       } else if (el.type === 'area' && el.points?.length >= 3) {
         const ptsAttr = el.points.map((p) => `${mapX(p.x)},${mapY(p.y)}`).join(' ');
         const c = polygonCentroid(el.points);
+        const labelX = c.x + (el.labelOffsetX || 0);
+        const labelY = c.y + (el.labelOffsetY || 0);
         const { areaWorld } = calculatePolygonAreaAndPerimeter(el.points);
+        const hasOffset = Boolean(el.labelOffsetX || el.labelOffsetY);
         svgParts.push(
           `<polygon points="${ptsAttr}" fill="rgba(14,165,233,0.06)" stroke="#0284c7" stroke-width="0.2" stroke-dasharray="1.5,1"/>
-           <text x="${mapX(c.x)}" y="${mapY(c.y)}" font-size="2.8" font-family="sans-serif" font-weight="bold" fill="#0f172a" text-anchor="middle">${el.label || 'ROOM'} (${formatArea(areaWorld)})</text>`
+           ${hasOffset ? `<line x1="${mapX(c.x)}" y1="${mapY(c.y)}" x2="${mapX(labelX)}" y2="${mapY(labelY)}" stroke="#0284c7" stroke-width="0.18" stroke-dasharray="0.8,0.8"/>` : ''}
+           <text x="${mapX(labelX)}" y="${mapY(labelY)}" font-size="2.8" font-family="sans-serif" font-weight="bold" fill="#0f172a" text-anchor="middle">${el.label || 'ROOM'} (${formatArea(areaWorld)})</text>`
         );
       } else if (el.type === 'text') {
         svgParts.push(
@@ -3464,22 +3504,20 @@ export default function App() {
   // ==========================================================================
   return (
     <div
-      className={`flex flex-col h-screen w-screen overflow-hidden select-none font-sans ${
-        theme === 'light'
+      className={`flex flex-col h-screen w-screen overflow-hidden select-none font-sans ${theme === 'light'
           ? 'bg-slate-100 text-slate-900'
           : 'bg-slate-950 text-slate-200'
-      }`}
+        }`}
     >
       {/* ==================================================================== */}
       {/* 1. TOP MENU, AUTOSAVE STATUS & PRECISION ACTION BAR                  */}
       {/* ==================================================================== */}
       {!isFocusMode && (
         <header
-          className={`min-h-12 border-b px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 shrink-0 z-20 ${
-            theme === 'light'
+          className={`min-h-12 border-b px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 shrink-0 z-20 ${theme === 'light'
               ? 'bg-white border-slate-200 text-slate-800'
               : 'bg-slate-900 border-slate-800 text-slate-200'
-          }`}
+            }`}
         >
           {/* Left: Brand, Project Title, Autosave Indicator, Workspace & Undo/Redo */}
           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
@@ -3496,11 +3534,10 @@ export default function App() {
               type="text"
               value={projectName}
               onChange={(e) => setProjectName(e.target.value)}
-              className={`border hover:border-slate-500 focus:border-cyan-500 rounded px-2 py-1 text-xs font-medium w-28 sm:w-40 outline-none transition shrink-0 ${
-                theme === 'light'
+              className={`border hover:border-slate-500 focus:border-cyan-500 rounded px-2 py-1 text-xs font-medium w-28 sm:w-40 outline-none transition shrink-0 ${theme === 'light'
                   ? 'bg-slate-50 border-slate-300 text-slate-900'
                   : 'bg-slate-950/80 border-slate-800 text-slate-100'
-              }`}
+                }`}
               title="Project Drawing Name"
             />
 
@@ -3547,11 +3584,10 @@ export default function App() {
             </button>
             <button
               onClick={() => setProjectsModalOpen(true)}
-              className={`flex items-center gap-1 px-2 py-1 rounded border text-[11px] transition shrink-0 ${
-                theme === 'light'
+              className={`flex items-center gap-1 px-2 py-1 rounded border text-[11px] transition shrink-0 ${theme === 'light'
                   ? 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-800'
                   : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
-              }`}
+                }`}
               title="Manage Multiple Projects (Create, Duplicate, Switch, Delete)"
             >
               <FolderKanban className="w-3.5 h-3.5 text-cyan-500" />
@@ -3569,11 +3605,10 @@ export default function App() {
 
             <button
               onClick={() => setAuthModalOpen(true)}
-              className={`flex items-center gap-1.5 px-2 py-1 rounded border text-[11px] transition shrink-0 ${
-                theme === 'light'
+              className={`flex items-center gap-1.5 px-2 py-1 rounded border text-[11px] transition shrink-0 ${theme === 'light'
                   ? 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-800'
                   : 'bg-slate-800/90 hover:bg-slate-800 border-slate-700 text-slate-200'
-              }`}
+                }`}
               title="Cloud PostgreSQL Login, RBAC Role & Audit Logs"
             >
               <UserCheck className="w-3.5 h-3.5 text-emerald-500" />
@@ -3635,11 +3670,10 @@ export default function App() {
 
           {/* Center: Unit Switcher & Precision CAD Toggles */}
           <div
-            className={`flex flex-wrap items-center gap-1 border rounded-lg px-2 py-1 shrink-0 ${
-              theme === 'light'
+            className={`flex flex-wrap items-center gap-1 border rounded-lg px-2 py-1 shrink-0 ${theme === 'light'
                 ? 'bg-slate-50 border-slate-200'
                 : 'bg-slate-950/80 border-slate-800'
-            }`}
+              }`}
           >
             <select
               value={unit}
@@ -3713,11 +3747,10 @@ export default function App() {
             <button
               type="button"
               onClick={toggleTheme}
-              className={`px-2 py-1.5 rounded border text-xs font-medium transition ${
-                theme === 'light'
+              className={`px-2 py-1.5 rounded border text-xs font-medium transition ${theme === 'light'
                   ? 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-800'
                   : 'bg-slate-800/80 hover:bg-slate-800 border-slate-700/70 text-slate-200'
-              }`}
+                }`}
               title="Switch Dark / Light CAD Theme"
             >
               {theme === 'light' ? 'Dark Mode' : 'Light Mode'}
@@ -3816,14 +3849,13 @@ export default function App() {
       {/* ==================================================================== */}
       <div className="flex flex-1 min-h-0 relative">
         {/* LEFT CAD TOOL PALETTE */}
-        
-          {/* LEFT CAD TOOL PALETTE */}
+
+        {/* LEFT CAD TOOL PALETTE */}
         <aside
-          className={`w-14 sm:w-16 border-r flex flex-col items-center py-2 gap-1 shrink-0 z-10 overflow-y-auto ${
-            theme === 'light'
+          className={`w-14 sm:w-16 border-r flex flex-col items-center py-2 gap-1 shrink-0 z-10 overflow-y-auto ${theme === 'light'
               ? 'bg-white border-slate-200 text-slate-800'
               : 'bg-slate-900 border-slate-800 text-slate-300'
-          }`}
+            }`}
         >
           {TOOLS.map((tool) => {
             const Icon = tool.icon;
@@ -3852,13 +3884,12 @@ export default function App() {
         {/* CENTER INFINITE ENGINEERING VIEWPORT */}
         <main
           ref={containerRef}
-          className={`flex-1 relative overflow-hidden ${
-            theme === 'light' ? 'bg-slate-200/70' : 'bg-slate-950'
-          } ${isPanning || activeTool === 'pan' || spacePressed
-            ? 'cursor-grab active:cursor-grabbing'
-            : activeTool === 'select'
-              ? 'cursor-default'
-              : 'cursor-crosshair'
+          className={`flex-1 relative overflow-hidden ${theme === 'light' ? 'bg-slate-200/70' : 'bg-slate-950'
+            } ${isPanning || activeTool === 'pan' || spacePressed
+              ? 'cursor-grab active:cursor-grabbing'
+              : activeTool === 'select'
+                ? 'cursor-default'
+                : 'cursor-crosshair'
             }`}
         >
           {isFocusMode && (
@@ -3917,11 +3948,10 @@ export default function App() {
 
           {/* Top-Left Floating Active Tool Preset & Multi-Select Transform Bar */}
           <div
-            className={`absolute top-3 left-3 flex flex-wrap items-center gap-2 backdrop-blur border rounded-lg px-3 py-1.5 text-xs shadow-lg max-w-[calc(100%-24px)] ${
-              theme === 'light'
+            className={`absolute top-3 left-3 flex flex-wrap items-center gap-2 backdrop-blur border rounded-lg px-3 py-1.5 text-xs shadow-lg max-w-[calc(100%-24px)] ${theme === 'light'
                 ? 'bg-white/95 border-slate-300 text-slate-800'
                 : 'bg-slate-900/92 border-slate-800 text-slate-200'
-            }`}
+              }`}
           >
             <span className={`font-semibold ${theme === 'light' ? 'text-cyan-700' : 'text-cyan-400'}`}>
               {activeToolMeta.name}
@@ -3938,11 +3968,10 @@ export default function App() {
                     const w = parseLengthToWorld(e.target.value);
                     if (w && w > 0) setDefaultWallThickness(w);
                   }}
-                  className={`w-16 border rounded px-1.5 py-0.5 font-mono ${
-                    theme === 'light'
+                  className={`w-16 border rounded px-1.5 py-0.5 font-mono ${theme === 'light'
                       ? 'bg-slate-100 border-slate-300 text-slate-900'
                       : 'bg-slate-950 border-slate-700 text-slate-100'
-                  }`}
+                    }`}
                 />
                 <span className="text-slate-500">{UNIT_CONFIG[unit].short}</span>
               </div>
@@ -4326,20 +4355,18 @@ export default function App() {
         </main>
 
         {/* RIGHT INSPECTOR, CUSTOM LAYERS & BOQ PANEL */}
-       {!isFocusMode && (
+        {!isFocusMode && (
           <aside
-            className={`w-72 sm:w-80 border-l flex flex-col shrink-0 z-10 ${
-              theme === 'light'
+            className={`w-72 sm:w-80 border-l flex flex-col shrink-0 z-10 ${theme === 'light'
                 ? 'bg-white border-slate-200 text-slate-800'
                 : 'bg-slate-900 border-slate-800 text-slate-200'
-            }`}
+              }`}
           >
             <div
-              className={`grid grid-cols-3 border-b text-xs font-medium ${
-                theme === 'light'
+              className={`grid grid-cols-3 border-b text-xs font-medium ${theme === 'light'
                   ? 'border-slate-200 bg-slate-50'
                   : 'border-slate-800 bg-slate-950/50'
-              }`}
+                }`}
             >
               <button
                 onClick={() => setRightTab('inspector')}
@@ -4392,24 +4419,21 @@ export default function App() {
                   {selectedElements.length > 0 ? (
                     <div className="space-y-3">
                       <div
-                        className={`flex items-center justify-between pb-2 border-b ${
-                          theme === 'light' ? 'border-slate-200' : 'border-slate-800'
-                        }`}
+                        className={`flex items-center justify-between pb-2 border-b ${theme === 'light' ? 'border-slate-200' : 'border-slate-800'
+                          }`}
                       >
                         <div>
                           <span
-                            className={`text-[10px] uppercase tracking-wider font-bold ${
-                              theme === 'light' ? 'text-cyan-700' : 'text-cyan-400'
-                            }`}
+                            className={`text-[10px] uppercase tracking-wider font-bold ${theme === 'light' ? 'text-cyan-700' : 'text-cyan-400'
+                              }`}
                           >
                             {selectedElements.length > 1
                               ? `Multi-Selection (${selectedElements.length})`
                               : 'Selected Entity'}
                           </span>
                           <h3
-                            className={`text-sm font-semibold capitalize ${
-                              theme === 'light' ? 'text-slate-900' : 'text-slate-100'
-                            }`}
+                            className={`text-sm font-semibold capitalize ${theme === 'light' ? 'text-slate-900' : 'text-slate-100'
+                              }`}
                           >
                             {singleSelected ? singleSelected.type : 'Multiple CAD Objects'}
                           </h3>
@@ -4435,9 +4459,8 @@ export default function App() {
                       {/* Move Selected Object(s) Between Layers (Phase 1 #8) */}
                       <div>
                         <label
-                          className={`block text-[11px] mb-1 ${
-                            theme === 'light' ? 'text-slate-600' : 'text-slate-400'
-                          }`}
+                          className={`block text-[11px] mb-1 ${theme === 'light' ? 'text-slate-600' : 'text-slate-400'
+                            }`}
                         >
                           Assigned Layer
                         </label>
@@ -4446,11 +4469,10 @@ export default function App() {
                           onChange={(e) => {
                             if (e.target.value) moveSelectedToLayer(e.target.value);
                           }}
-                          className={`w-full border rounded px-2 py-1.5 ${
-                            theme === 'light'
+                          className={`w-full border rounded px-2 py-1.5 ${theme === 'light'
                               ? 'bg-slate-50 border-slate-300 text-slate-900'
                               : 'bg-slate-950 border-slate-700 text-slate-100'
-                          }`}
+                            }`}
                         >
                           {!singleSelected && <option value="">— Mixed Layers (Select to Move) —</option>}
                           {Object.values(layers).map((lyr) => (
@@ -4461,598 +4483,652 @@ export default function App() {
                         </select>
                       </div>
 
-                    {/* Rotate & Scale Transform Controls (Phase 1 #2) */}
-                    <div
-                      className={`border rounded-lg p-2.5 space-y-2 ${
-                        theme === 'light'
-                          ? 'bg-slate-50 border-slate-200'
-                          : 'bg-slate-950/90 border-slate-800'
-                      }`}
-                    >
-                      <span
-                        className={`text-[10px] font-bold uppercase tracking-wider block ${
-                          theme === 'light' ? 'text-slate-600' : 'text-slate-400'
-                        }`}
+                      {/* Rotate & Scale Transform Controls (Phase 1 #2) */}
+                      <div
+                        className={`border rounded-lg p-2.5 space-y-2 ${theme === 'light'
+                            ? 'bg-slate-50 border-slate-200'
+                            : 'bg-slate-950/90 border-slate-800'
+                          }`}
                       >
-                        Precision Transforms
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <RotateCw className={`w-3.5 h-3.5 shrink-0 ${theme === 'light' ? 'text-cyan-700' : 'text-cyan-400'}`} />
-                        <input
-                          type="number"
-                          value={rotateAngleInput}
-                          onChange={(e) => setRotateAngleInput(e.target.value)}
-                          className={`w-16 border rounded px-1.5 py-1 font-mono ${
-                            theme === 'light'
-                              ? 'bg-white border-slate-300 text-slate-900'
-                              : 'bg-slate-900 border-slate-700 text-slate-100'
-                          }`}
-                          placeholder="Deg"
-                        />
-                        <span className="text-slate-500">°</span>
-                        <button
-                          onClick={() => handleRotateSelection(parseFloat(rotateAngleInput))}
-                          className={`flex-1 py-1 px-2 rounded font-medium transition ${
-                            theme === 'light'
-                              ? 'bg-slate-200 hover:bg-slate-300 text-slate-900'
-                              : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
-                          }`}
+                        <span
+                          className={`text-[10px] font-bold uppercase tracking-wider block ${theme === 'light' ? 'text-slate-600' : 'text-slate-400'
+                            }`}
                         >
-                          Rotate
-                        </button>
+                          Precision Transforms
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <RotateCw className={`w-3.5 h-3.5 shrink-0 ${theme === 'light' ? 'text-cyan-700' : 'text-cyan-400'}`} />
+                          <input
+                            type="number"
+                            value={rotateAngleInput}
+                            onChange={(e) => setRotateAngleInput(e.target.value)}
+                            className={`w-16 border rounded px-1.5 py-1 font-mono ${theme === 'light'
+                                ? 'bg-white border-slate-300 text-slate-900'
+                                : 'bg-slate-900 border-slate-700 text-slate-100'
+                              }`}
+                            placeholder="Deg"
+                          />
+                          <span className="text-slate-500">°</span>
+                          <button
+                            onClick={() => handleRotateSelection(parseFloat(rotateAngleInput))}
+                            className={`flex-1 py-1 px-2 rounded font-medium transition ${theme === 'light'
+                                ? 'bg-slate-200 hover:bg-slate-300 text-slate-900'
+                                : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                              }`}
+                          >
+                            Rotate
+                          </button>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <Scaling className={`w-3.5 h-3.5 shrink-0 ${theme === 'light' ? 'text-amber-700' : 'text-amber-400'}`} />
+                          <input
+                            type="number"
+                            step="0.1"
+                            value={scaleFactorInput}
+                            onChange={(e) => setScaleFactorInput(e.target.value)}
+                            className={`w-16 border rounded px-1.5 py-1 font-mono ${theme === 'light'
+                                ? 'bg-white border-slate-300 text-slate-900'
+                                : 'bg-slate-900 border-slate-700 text-slate-100'
+                              }`}
+                            placeholder="Factor"
+                          />
+                          <span className="text-slate-500">×</span>
+                          <button
+                            onClick={() => handleScaleSelection(parseFloat(scaleFactorInput))}
+                            className={`flex-1 py-1 px-2 rounded font-medium transition ${theme === 'light'
+                                ? 'bg-slate-200 hover:bg-slate-300 text-slate-900'
+                                : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                              }`}
+                          >
+                            Scale
+                          </button>
+                        </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5">
-                        <Scaling className={`w-3.5 h-3.5 shrink-0 ${theme === 'light' ? 'text-amber-700' : 'text-amber-400'}`} />
-                        <input
-                          type="number"
-                          step="0.1"
-                          value={scaleFactorInput}
-                          onChange={(e) => setScaleFactorInput(e.target.value)}
-                          className={`w-16 border rounded px-1.5 py-1 font-mono ${
-                            theme === 'light'
-                              ? 'bg-white border-slate-300 text-slate-900'
-                              : 'bg-slate-900 border-slate-700 text-slate-100'
-                          }`}
-                          placeholder="Factor"
-                        />
-                        <span className="text-slate-500">×</span>
-                        <button
-                          onClick={() => handleScaleSelection(parseFloat(scaleFactorInput))}
-                          className={`flex-1 py-1 px-2 rounded font-medium transition ${
-                            theme === 'light'
-                              ? 'bg-slate-200 hover:bg-slate-300 text-slate-900'
-                              : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
-                          }`}
-                        >
-                          Scale
-                        </button>
-                      </div>
-                    </div>
+                      {/* Single Linear Element Properties */}
+                      {singleSelected &&
+                        (singleSelected.type === 'wall' ||
+                          singleSelected.type === 'beam' ||
+                          singleSelected.type === 'dimension') && (
+                          <div className="space-y-2.5">
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label
+                                  className={`block text-[11px] mb-1 ${theme === 'light' ? 'text-slate-600' : 'text-slate-400'
+                                    }`}
+                                >
+                                  Length ({UNIT_CONFIG[unit].short})
+                                </label>
+                                <input
+                                  type="number"
+                                  step="0.05"
+                                  value={formatLength(
+                                    dist(
+                                      singleSelected.x1,
+                                      singleSelected.y1,
+                                      singleSelected.x2,
+                                      singleSelected.y2
+                                    ),
+                                    false
+                                  )}
+                                  onChange={(e) => {
+                                    const w = parseLengthToWorld(e.target.value);
+                                    if (w && w > 0) updateSelectedSegmentLength(w);
+                                  }}
+                                  className={`w-full border rounded px-2 py-1.5 font-mono ${theme === 'light'
+                                      ? 'bg-slate-50 border-slate-300 text-slate-900'
+                                      : 'bg-slate-950 border-slate-700 text-slate-100'
+                                    }`}
+                                />
+                              </div>
+                              <div>
+                                <label
+                                  className={`block text-[11px] mb-1 ${theme === 'light' ? 'text-slate-600' : 'text-slate-400'
+                                    }`}
+                                >
+                                  Angle (°)
+                                </label>
+                                <input
+                                  type="number"
+                                  step="1"
+                                  value={(
+                                    ((Math.atan2(
+                                      singleSelected.y2 - singleSelected.y1,
+                                      singleSelected.x2 - singleSelected.x1
+                                    ) *
+                                      180) /
+                                      Math.PI +
+                                      360) %
+                                    360
+                                  ).toFixed(1)}
+                                  onChange={(e) => updateSelectedSegmentAngle(parseFloat(e.target.value))}
+                                  className={`w-full border rounded px-2 py-1.5 font-mono ${theme === 'light'
+                                      ? 'bg-slate-50 border-slate-300 text-slate-900'
+                                      : 'bg-slate-950 border-slate-700 text-slate-100'
+                                    }`}
+                                />
+                              </div>
+                            </div>
 
-                    {/* Single Linear Element Properties */}
-                    {singleSelected &&
-                      (singleSelected.type === 'wall' ||
-                        singleSelected.type === 'beam' ||
-                        singleSelected.type === 'dimension') && (
+                            {singleSelected.type === 'wall' && (
+                              <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                  <label
+                                    className={`block text-[11px] mb-1 ${theme === 'light' ? 'text-slate-600' : 'text-slate-400'
+                                      }`}
+                                  >
+                                    Thickness ({UNIT_CONFIG[unit].short})
+                                  </label>
+                                  <input
+                                    type="number"
+                                    step="0.01"
+                                    value={formatLength(singleSelected.thickness || 25, false)}
+                                    onChange={(e) => {
+                                      const w = parseLengthToWorld(e.target.value);
+                                      if (w && w > 0) updateSingleElement({ thickness: w });
+                                    }}
+                                    className={`w-full border rounded px-2 py-1.5 font-mono ${theme === 'light'
+                                        ? 'bg-slate-50 border-slate-300 text-slate-900'
+                                        : 'bg-slate-950 border-slate-700 text-slate-100'
+                                      }`}
+                                  />
+                                </div>
+                                <div>
+                                  <label
+                                    className={`block text-[11px] mb-1 ${theme === 'light' ? 'text-slate-600' : 'text-slate-400'
+                                      }`}
+                                  >
+                                    Height ({UNIT_CONFIG[unit].short})
+                                  </label>
+                                  <input
+                                    type="number"
+                                    step="0.1"
+                                    value={formatLength(singleSelected.height || 300, false)}
+                                    onChange={(e) => {
+                                      const h = parseLengthToWorld(e.target.value);
+                                      if (h && h > 0) updateSingleElement({ height: h });
+                                    }}
+                                    className={`w-full border rounded px-2 py-1.5 font-mono ${theme === 'light'
+                                        ? 'bg-slate-50 border-slate-300 text-slate-900'
+                                        : 'bg-slate-950 border-slate-700 text-slate-100'
+                                      }`}
+                                  />
+                                </div>
+                              </div>
+                            )}
+                            {singleSelected.type === 'beam' && (
+                              <div>
+                                <label
+                                  className={`block text-[11px] mb-1 ${theme === 'light' ? 'text-slate-600' : 'text-slate-400'
+                                    }`}
+                                >
+                                  Beam Callout
+                                </label>
+                                <input
+                                  type="text"
+                                  value={singleSelected.label || ''}
+                                  onChange={(e) => updateSingleElement({ label: e.target.value })}
+                                  className={`w-full border rounded px-2 py-1.5 font-mono ${theme === 'light'
+                                      ? 'bg-slate-50 border-slate-300 text-slate-900'
+                                      : 'bg-slate-950 border-slate-700 text-slate-100'
+                                    }`}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                      {/* Single Column Properties */}
+                      {singleSelected && singleSelected.type === 'column' && (
                         <div className="space-y-2.5">
                           <div className="grid grid-cols-2 gap-2">
                             <div>
                               <label
-                                className={`block text-[11px] mb-1 ${
-                                  theme === 'light' ? 'text-slate-600' : 'text-slate-400'
-                                }`}
+                                className={`block text-[11px] mb-1 ${theme === 'light' ? 'text-slate-600' : 'text-slate-400'
+                                  }`}
                               >
-                                Length ({UNIT_CONFIG[unit].short})
+                                X ({UNIT_CONFIG[unit].short})
                               </label>
                               <input
                                 type="number"
-                                step="0.05"
-                                value={formatLength(
-                                  dist(
-                                    singleSelected.x1,
-                                    singleSelected.y1,
-                                    singleSelected.x2,
-                                    singleSelected.y2
-                                  ),
-                                  false
-                                )}
+                                step="0.1"
+                                value={formatLength(singleSelected.x, false)}
                                 onChange={(e) => {
-                                  const w = parseLengthToWorld(e.target.value);
-                                  if (w && w > 0) updateSelectedSegmentLength(w);
+                                  const nx = parseLengthToWorld(e.target.value);
+                                  if (nx !== null) updateSingleElement({ x: nx });
                                 }}
-                                className={`w-full border rounded px-2 py-1.5 font-mono ${
-                                  theme === 'light'
-                                    ? 'bg-slate-50 border-slate-300 text-slate-900'
-                                    : 'bg-slate-950 border-slate-700 text-slate-100'
-                                }`}
+                                className={`w-full border rounded px-2 py-1.5 font-mono ${theme === 'light'
+                                  ? 'bg-slate-50 border-slate-300 text-slate-900'
+                                  : 'bg-slate-950 border-slate-700 text-slate-100'
+                                  }`}
                               />
                             </div>
                             <div>
                               <label
-                                className={`block text-[11px] mb-1 ${
-                                  theme === 'light' ? 'text-slate-600' : 'text-slate-400'
-                                }`}
+                                className={`block text-[11px] mb-1 ${theme === 'light' ? 'text-slate-600' : 'text-slate-400'
+                                  }`}
                               >
-                                Angle (°)
+                                Y ({UNIT_CONFIG[unit].short})
                               </label>
                               <input
                                 type="number"
-                                step="1"
-                                value={(
-                                  ((Math.atan2(
-                                    singleSelected.y2 - singleSelected.y1,
-                                    singleSelected.x2 - singleSelected.x1
-                                  ) *
-                                    180) /
-                                    Math.PI +
-                                    360) %
-                                  360
-                                ).toFixed(1)}
-                                onChange={(e) => updateSelectedSegmentAngle(parseFloat(e.target.value))}
-                                className={`w-full border rounded px-2 py-1.5 font-mono ${
-                                  theme === 'light'
-                                    ? 'bg-slate-50 border-slate-300 text-slate-900'
-                                    : 'bg-slate-950 border-slate-700 text-slate-100'
-                                }`}
+                                step="0.1"
+                                value={formatLength(singleSelected.y, false)}
+                                onChange={(e) => {
+                                  const ny = parseLengthToWorld(e.target.value);
+                                  if (ny !== null) updateSingleElement({ y: ny });
+                                }}
+                                className={`w-full border rounded px-2 py-1.5 font-mono ${theme === 'light'
+                                  ? 'bg-slate-50 border-slate-300 text-slate-900'
+                                  : 'bg-slate-950 border-slate-700 text-slate-100'
+                                  }`}
                               />
                             </div>
                           </div>
 
-                          {singleSelected.type === 'wall' && (
-                            <div className="grid grid-cols-2 gap-2">
-                              <div>
-                                <label
-                                  className={`block text-[11px] mb-1 ${
-                                    theme === 'light' ? 'text-slate-600' : 'text-slate-400'
-                                  }`}
-                                >
-                                  Thickness ({UNIT_CONFIG[unit].short})
-                                </label>
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  value={formatLength(singleSelected.thickness || 25, false)}
-                                  onChange={(e) => {
-                                    const w = parseLengthToWorld(e.target.value);
-                                    if (w && w > 0) updateSingleElement({ thickness: w });
-                                  }}
-                                  className={`w-full border rounded px-2 py-1.5 font-mono ${
-                                    theme === 'light'
-                                      ? 'bg-slate-50 border-slate-300 text-slate-900'
-                                      : 'bg-slate-950 border-slate-700 text-slate-100'
-                                  }`}
-                                />
-                              </div>
-                              <div>
-                                <label
-                                  className={`block text-[11px] mb-1 ${
-                                    theme === 'light' ? 'text-slate-600' : 'text-slate-400'
-                                  }`}
-                                >
-                                  Height ({UNIT_CONFIG[unit].short})
-                                </label>
-                                <input
-                                  type="number"
-                                  step="0.1"
-                                  value={formatLength(singleSelected.height || 300, false)}
-                                  onChange={(e) => {
-                                    const h = parseLengthToWorld(e.target.value);
-                                    if (h && h > 0) updateSingleElement({ height: h });
-                                  }}
-                                  className={`w-full border rounded px-2 py-1.5 font-mono ${
-                                    theme === 'light'
-                                      ? 'bg-slate-50 border-slate-300 text-slate-900'
-                                      : 'bg-slate-950 border-slate-700 text-slate-100'
-                                  }`}
-                                />
-                              </div>
-                            </div>
-                          )}
-                          {singleSelected.type === 'beam' && (
-                            <div>
-                              <label
-                                className={`block text-[11px] mb-1 ${
-                                  theme === 'light' ? 'text-slate-600' : 'text-slate-400'
-                                }`}
-                              >
-                                Beam Callout
-                              </label>
-                              <input
-                                type="text"
-                                value={singleSelected.label || ''}
-                                onChange={(e) => updateSingleElement({ label: e.target.value })}
-                                className={`w-full border rounded px-2 py-1.5 font-mono ${
-                                  theme === 'light'
-                                    ? 'bg-slate-50 border-slate-300 text-slate-900'
-                                    : 'bg-slate-950 border-slate-700 text-slate-100'
-                                }`}
-                              />
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                    {/* Single Column Properties */}
-                    {singleSelected && singleSelected.type === 'column' && (
-                      <div className="space-y-2.5">
-                        <div className="grid grid-cols-2 gap-2">
                           <div>
                             <label
-                              className={`block text-[11px] mb-1 ${
-                                theme === 'light' ? 'text-slate-600' : 'text-slate-400'
-                              }`}
+                              className={`block text-[11px] mb-1 ${theme === 'light' ? 'text-slate-600' : 'text-slate-400'
+                                }`}
                             >
-                              X ({UNIT_CONFIG[unit].short})
+                              Section Profile
                             </label>
-                            <input
-                              type="number"
-                              step="0.1"
-                              value={formatLength(singleSelected.x, false)}
-                              onChange={(e) => {
-                                const nx = parseLengthToWorld(e.target.value);
-                                if (nx !== null) updateSingleElement({ x: nx });
-                              }}
-                              className={`w-full border rounded px-2 py-1.5 font-mono ${
-                                theme === 'light'
-                                  ? 'bg-slate-50 border-slate-300 text-slate-900'
-                                  : 'bg-slate-950 border-slate-700 text-slate-100'
-                              }`}
-                            />
-                          </div>
-                          <div>
-                            <label
-                              className={`block text-[11px] mb-1 ${
-                                theme === 'light' ? 'text-slate-600' : 'text-slate-400'
-                              }`}
-                            >
-                              Y ({UNIT_CONFIG[unit].short})
-                            </label>
-                            <input
-                              type="number"
-                              step="0.1"
-                              value={formatLength(singleSelected.y, false)}
-                              onChange={(e) => {
-                                const ny = parseLengthToWorld(e.target.value);
-                                if (ny !== null) updateSingleElement({ y: ny });
-                              }}
-                              className={`w-full border rounded px-2 py-1.5 font-mono ${
-                                theme === 'light'
-                                  ? 'bg-slate-50 border-slate-300 text-slate-900'
-                                  : 'bg-slate-950 border-slate-700 text-slate-100'
-                              }`}
-                            />
-                          </div>
-                        </div>
-
-                        <div>
-                          <label
-                            className={`block text-[11px] mb-1 ${
-                              theme === 'light' ? 'text-slate-600' : 'text-slate-400'
-                            }`}
-                          >
-                            Section Profile
-                          </label>
-                          <select
-                            value={singleSelected.shape || 'rect'}
-                            onChange={(e) => updateSingleElement({ shape: e.target.value })}
-                            className={`w-full border rounded px-2 py-1.5 ${
-                              theme === 'light'
+                            <select
+                              value={singleSelected.shape || 'rect'}
+                              onChange={(e) => updateSingleElement({ shape: e.target.value })}
+                              className={`w-full border rounded px-2 py-1.5 ${theme === 'light'
                                 ? 'bg-slate-50 border-slate-300 text-slate-900'
                                 : 'bg-slate-950 border-slate-700 text-slate-100'
-                            }`}
-                          >
-                            <option value="rect">Rectangular Column</option>
-                            <option value="circle">Circular Column</option>
-                          </select>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2">
-                          <div>
-                            <label
-                              className={`block text-[11px] mb-1 ${
-                                theme === 'light' ? 'text-slate-600' : 'text-slate-400'
-                              }`}
+                                }`}
                             >
-                              Width ({UNIT_CONFIG[unit].short})
-                            </label>
-                            <input
-                              type="number"
-                              step="0.05"
-                              value={formatLength(singleSelected.width || 35, false)}
-                              onChange={(e) => {
-                                const w = parseLengthToWorld(e.target.value);
-                                if (w && w > 0) updateSingleElement({ width: w });
-                              }}
-                              className={`w-full border rounded px-2 py-1.5 font-mono ${
-                                theme === 'light'
-                                  ? 'bg-slate-50 border-slate-300 text-slate-900'
-                                  : 'bg-slate-950 border-slate-700 text-slate-100'
-                              }`}
-                            />
+                              <option value="rect">Rectangular Column</option>
+                              <option value="circle">Circular Column</option>
+                            </select>
                           </div>
-                          {singleSelected.shape !== 'circle' && (
+
+                          <div className="grid grid-cols-2 gap-2">
                             <div>
                               <label
-                                className={`block text-[11px] mb-1 ${
-                                  theme === 'light' ? 'text-slate-600' : 'text-slate-400'
-                                }`}
+                                className={`block text-[11px] mb-1 ${theme === 'light' ? 'text-slate-600' : 'text-slate-400'
+                                  }`}
                               >
-                                Depth ({UNIT_CONFIG[unit].short})
+                                Width ({UNIT_CONFIG[unit].short})
                               </label>
                               <input
                                 type="number"
                                 step="0.05"
-                                value={formatLength(singleSelected.depth || 35, false)}
+                                value={formatLength(singleSelected.width || 35, false)}
                                 onChange={(e) => {
-                                  const d = parseLengthToWorld(e.target.value);
-                                  if (d && d > 0) updateSingleElement({ depth: d });
+                                  const w = parseLengthToWorld(e.target.value);
+                                  if (w && w > 0) updateSingleElement({ width: w });
                                 }}
-                                className={`w-full border rounded px-2 py-1.5 font-mono ${
-                                  theme === 'light'
-                                    ? 'bg-slate-50 border-slate-300 text-slate-900'
-                                    : 'bg-slate-950 border-slate-700 text-slate-100'
-                                }`}
+                                className={`w-full border rounded px-2 py-1.5 font-mono ${theme === 'light'
+                                  ? 'bg-slate-50 border-slate-300 text-slate-900'
+                                  : 'bg-slate-950 border-slate-700 text-slate-100'
+                                  }`}
                               />
                             </div>
-                          )}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Door & Window Properties */}
-                    {singleSelected &&
-                      (singleSelected.type === 'door' || singleSelected.type === 'window') && (
-                        <div className="grid grid-cols-2 gap-2">
-                          <div>
-                            <label className="block text-[11px] text-slate-400 mb-1">
-                              Width ({UNIT_CONFIG[unit].short})
-                            </label>
-                            <input
-                              type="number"
-                              step="0.1"
-                              value={formatLength(singleSelected.width || 100, false)}
-                              onChange={(e) => {
-                                const w = parseLengthToWorld(e.target.value);
-                                if (w && w > 0) updateSingleElement({ width: w });
-                              }}
-                              className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 font-mono text-slate-100"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[11px] text-slate-400 mb-1">Rotation (°)</label>
-                            <input
-                              type="number"
-                              step="15"
-                              value={Math.round(singleSelected.angle || 0)}
-                              onChange={(e) =>
-                                updateSingleElement({ angle: parseFloat(e.target.value) || 0 })
-                              }
-                              className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 font-mono text-slate-100"
-                            />
+                            {singleSelected.shape !== 'circle' && (
+                              <div>
+                                <label
+                                  className={`block text-[11px] mb-1 ${theme === 'light' ? 'text-slate-600' : 'text-slate-400'
+                                    }`}
+                                >
+                                  Depth ({UNIT_CONFIG[unit].short})
+                                </label>
+                                <input
+                                  type="number"
+                                  step="0.05"
+                                  value={formatLength(singleSelected.depth || 35, false)}
+                                  onChange={(e) => {
+                                    const d = parseLengthToWorld(e.target.value);
+                                    if (d && d > 0) updateSingleElement({ depth: d });
+                                  }}
+                                  className={`w-full border rounded px-2 py-1.5 font-mono ${theme === 'light'
+                                    ? 'bg-slate-50 border-slate-300 text-slate-900'
+                                    : 'bg-slate-950 border-slate-700 text-slate-100'
+                                    }`}
+                                />
+                              </div>
+                            )}
                           </div>
                         </div>
                       )}
 
-                    {/* Area Polygon Properties */}
-                    {singleSelected && singleSelected.type === 'area' && (
-                      <div className="space-y-2.5">
-                        <div>
-                          <label className="block text-[11px] text-slate-400 mb-1">Room / Zone Name</label>
-                          <input
-                            type="text"
-                            value={singleSelected.label || ''}
-                            onChange={(e) => updateSingleElement({ label: e.target.value })}
-                            className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100"
-                          />
-                        </div>
-                        <div className="bg-slate-950 border border-slate-800 rounded p-2.5 space-y-1 font-mono">
-                          <div className="flex justify-between">
-                            <span className="text-slate-400">Net Area:</span>
-                            <span className="text-cyan-400 font-semibold">
-                              {formatArea(
-                                calculatePolygonAreaAndPerimeter(singleSelected.points).areaWorld
-                              )}
+                      {singleSelected && singleSelected.type === 'area' && (
+                        <div
+                          className={`space-y-2 pt-2 border-t ${theme === 'light' ? 'border-slate-200' : 'border-slate-800'
+                            }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className={`text-[11px] ${theme === 'light' ? 'text-slate-600' : 'text-slate-400'}`}>
+                              Label Position Offset
                             </span>
+                            <button
+                              type="button"
+                              onClick={() => updateSingleElement({ labelOffsetX: 0, labelOffsetY: 0 })}
+                              className={`text-[10px] hover:underline ${theme === 'light' ? 'text-cyan-700' : 'text-cyan-400'
+                                }`}
+                            >
+                              Reset
+                            </button>
                           </div>
-                          <div className="flex justify-between">
-                            <span className="text-slate-400">Perimeter:</span>
-                            <span className="text-slate-200">
-                              {formatLength(
-                                calculatePolygonAreaAndPerimeter(singleSelected.points).perimeterWorld,
-                                true
-                              )}
-                            </span>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className={`block text-[10px] mb-0.5 ${theme === 'light' ? 'text-slate-500' : 'text-slate-400'}`}>
+                                Offset X
+                              </label>
+                              <input
+                                type="number"
+                                step="10"
+                                value={singleSelected.labelOffsetX || 0}
+                                onChange={(e) =>
+                                  updateSingleElement({ labelOffsetX: parseFloat(e.target.value) || 0 })
+                                }
+                                className={`w-full border rounded px-2 py-1 font-mono ${theme === 'light'
+                                  ? 'bg-slate-50 border-slate-300 text-slate-900'
+                                  : 'bg-slate-950 border-slate-700 text-slate-100'
+                                  }`}
+                              />
+                            </div>
+                            <div>
+                              <label className={`block text-[10px] mb-0.5 ${theme === 'light' ? 'text-slate-500' : 'text-slate-400'}`}>
+                                Offset Y
+                              </label>
+                              <input
+                                type="number"
+                                step="10"
+                                value={singleSelected.labelOffsetY || 0}
+                                onChange={(e) =>
+                                  updateSingleElement({ labelOffsetY: parseFloat(e.target.value) || 0 })
+                                }
+                                className={`w-full border rounded px-2 py-1 font-mono ${theme === 'light'
+                                  ? 'bg-slate-50 border-slate-300 text-slate-900'
+                                  : 'bg-slate-950 border-slate-700 text-slate-100'
+                                  }`}
+                              />
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    )}
+                      )}
 
-                    {/* Text Note Properties (Canva-style Font Size, Rotation, Drag & Nudge) */}
-                    {singleSelected && singleSelected.type === 'text' && (
-                      <div className="space-y-2.5">
-                        <div>
-                          <label className="block text-[11px] text-slate-400 mb-1">Annotation Text</label>
-                          <textarea
-                            rows={2}
-                            value={singleSelected.text || ''}
-                            onChange={(e) => updateSingleElement({ text: e.target.value })}
-                            className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 font-mono text-slate-100"
-                          />
+                      {/* Door & Window Properties */}
+                      {singleSelected &&
+                        (singleSelected.type === 'door' || singleSelected.type === 'window') && (
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-[11px] text-slate-400 mb-1">
+                                Width ({UNIT_CONFIG[unit].short})
+                              </label>
+                              <input
+                                type="number"
+                                step="0.1"
+                                value={formatLength(singleSelected.width || 100, false)}
+                                onChange={(e) => {
+                                  const w = parseLengthToWorld(e.target.value);
+                                  if (w && w > 0) updateSingleElement({ width: w });
+                                }}
+                                className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 font-mono text-slate-100"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] text-slate-400 mb-1">Rotation (°)</label>
+                              <input
+                                type="number"
+                                step="15"
+                                value={Math.round(singleSelected.angle || 0)}
+                                onChange={(e) =>
+                                  updateSingleElement({ angle: parseFloat(e.target.value) || 0 })
+                                }
+                                className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 font-mono text-slate-100"
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                      {/* Area Polygon Properties */}
+                      {singleSelected && singleSelected.type === 'area' && (
+                        <div className="space-y-2.5">
+                          <div>
+                            <label className="block text-[11px] text-slate-400 mb-1">Room / Zone Name</label>
+                            <input
+                              type="text"
+                              value={singleSelected.label || ''}
+                              onChange={(e) => updateSingleElement({ label: e.target.value })}
+                              className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 text-slate-100"
+                            />
+                          </div>
+                          <div className="bg-slate-950 border border-slate-800 rounded p-2.5 space-y-1 font-mono">
+                            <div className="flex justify-between">
+                              <span className="text-slate-400">Net Area:</span>
+                              <span className="text-cyan-400 font-semibold">
+                                {formatArea(
+                                  calculatePolygonAreaAndPerimeter(singleSelected.points).areaWorld
+                                )}
+                              </span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-slate-400">Perimeter:</span>
+                              <span className="text-slate-200">
+                                {formatLength(
+                                  calculatePolygonAreaAndPerimeter(singleSelected.points).perimeterWorld,
+                                  true
+                                )}
+                              </span>
+                            </div>
+                          </div>
                         </div>
+                      )}
+
+                      {/* Text Note Properties (Canva-style Font Size, Rotation, Drag & Nudge) */}
+                      {singleSelected && singleSelected.type === 'text' && (
+                        <div className="space-y-2.5">
+                          <div>
+                            <label className="block text-[11px] text-slate-400 mb-1">Annotation Text</label>
+                            <textarea
+                              rows={2}
+                              value={singleSelected.text || ''}
+                              onChange={(e) => updateSingleElement({ text: e.target.value })}
+                              className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 font-mono text-slate-100"
+                            />
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-[11px] text-slate-400 mb-1">Font Size (px)</label>
+                              <input
+                                type="number"
+                                min={8}
+                                max={96}
+                                value={singleSelected.fontSize || 14}
+                                onChange={(e) =>
+                                  updateSingleElement({ fontSize: parseInt(e.target.value, 10) || 14 })
+                                }
+                                className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 font-mono text-slate-100"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] text-slate-400 mb-1">Rotation (°)</label>
+                              <input
+                                type="number"
+                                step="5"
+                                value={Math.round(singleSelected.angle || 0)}
+                                onChange={(e) =>
+                                  updateSingleElement({ angle: parseFloat(e.target.value) || 0 })
+                                }
+                                className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 font-mono text-slate-100"
+                              />
+                            </div>
+                          </div>
+                          <p className="text-[10px] text-cyan-300/90 bg-cyan-500/10 border border-cyan-500/25 rounded p-2">
+                            Tip: Drag text freely on canvas, drag corner squares to resize, drag top circle handle to rotate, or use Arrow keys (Shift+Arrow) for precision placement.
+                          </p>
+                        </div>
+                      )}
+
+                      {/* Entity Color Override */}
+                      {singleSelected && (
+                        <div>
+                          <label className="block text-[11px] text-slate-400 mb-1.5">
+                            Entity Color (or Inherit Layer)
+                          </label>
+                          <div className="flex items-center gap-2">
+                            <button
+                              onClick={() => updateSingleElement({ color: undefined })}
+                              className="px-2 py-1 rounded bg-slate-800 text-[10px] text-slate-300 border border-slate-700"
+                            >
+                              ByLayer
+                            </button>
+                            {['#e2e8f0', '#38bdf8', '#f59e0b', '#34d399', '#c084fc', '#f472b6'].map(
+                              (swatch) => (
+                                <button
+                                  key={swatch}
+                                  onClick={() => updateSingleElement({ color: swatch })}
+                                  className={`w-5 h-5 rounded-full border-2 transition ${singleSelected.color === swatch
+                                    ? 'border-white scale-110'
+                                    : 'border-transparent opacity-80 hover:opacity-100'
+                                    }`}
+                                  style={{ backgroundColor: swatch }}
+                                />
+                              )
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {/* Configurable Dimension Style Card (Phase 1 #10) */}
+                      <div className="bg-slate-950 border border-slate-800 rounded-lg p-3 space-y-2.5">
+                        <h4 className="text-[11px] font-bold uppercase tracking-wider text-purple-400">
+                          Dimension & Annotation Style
+                        </h4>
+
                         <div className="grid grid-cols-2 gap-2">
                           <div>
-                            <label className="block text-[11px] text-slate-400 mb-1">Font Size (px)</label>
-                            <input
-                              type="number"
-                              min={8}
-                              max={96}
-                              value={singleSelected.fontSize || 14}
-                              onChange={(e) =>
-                                updateSingleElement({ fontSize: parseInt(e.target.value, 10) || 14 })
-                              }
-                              className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 font-mono text-slate-100"
-                            />
+                            <label className="block text-[10px] text-slate-400 mb-1">End Marker</label>
+                            <select
+                              value={dimStyle.arrowStyle}
+                              onChange={(e) => setDimStyle({ ...dimStyle, arrowStyle: e.target.value })}
+                              className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200"
+                            >
+                              <option value="tick">Arch Tick (/)</option>
+                              <option value="arrow">Closed Arrow</option>
+                              <option value="dot">Dot Marker</option>
+                            </select>
                           </div>
+
                           <div>
-                            <label className="block text-[11px] text-slate-400 mb-1">Rotation (°)</label>
+                            <label className="block text-[10px] text-slate-400 mb-1">Text Size (px)</label>
                             <input
                               type="number"
-                              step="5"
-                              value={Math.round(singleSelected.angle || 0)}
+                              min={9}
+                              max={24}
+                              value={dimStyle.textSize}
                               onChange={(e) =>
-                                updateSingleElement({ angle: parseFloat(e.target.value) || 0 })
+                                setDimStyle({
+                                  ...dimStyle,
+                                  textSize: parseInt(e.target.value, 10) || 12
+                                })
                               }
-                              className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1.5 font-mono text-slate-100"
+                              className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 font-mono text-slate-200"
                             />
                           </div>
                         </div>
-                        <p className="text-[10px] text-cyan-300/90 bg-cyan-500/10 border border-cyan-500/25 rounded p-2">
-                          Tip: Drag text freely on canvas, drag corner squares to resize, drag top circle handle to rotate, or use Arrow keys (Shift+Arrow) for precision placement.
-                        </p>
-                      </div>
-                    )}
 
-                    {/* Entity Color Override */}
-                    {singleSelected && (
-                      <div>
-                        <label className="block text-[11px] text-slate-400 mb-1.5">
-                          Entity Color (or Inherit Layer)
-                        </label>
-                        <div className="flex items-center gap-2">
-                          <button
-                            onClick={() => updateSingleElement({ color: undefined })}
-                            className="px-2 py-1 rounded bg-slate-800 text-[10px] text-slate-300 border border-slate-700"
-                          >
-                            ByLayer
-                          </button>
-                          {['#e2e8f0', '#38bdf8', '#f59e0b', '#34d399', '#c084fc', '#f472b6'].map(
-                            (swatch) => (
-                              <button
-                                key={swatch}
-                                onClick={() => updateSingleElement({ color: swatch })}
-                                className={`w-5 h-5 rounded-full border-2 transition ${singleSelected.color === swatch
-                                  ? 'border-white scale-110'
-                                  : 'border-transparent opacity-80 hover:opacity-100'
-                                  }`}
-                                style={{ backgroundColor: swatch }}
-                              />
-                            )
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    {/* Configurable Dimension Style Card (Phase 1 #10) */}
-                    <div className="bg-slate-950 border border-slate-800 rounded-lg p-3 space-y-2.5">
-                      <h4 className="text-[11px] font-bold uppercase tracking-wider text-purple-400">
-                        Dimension & Annotation Style
-                      </h4>
-
-                      <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <label className="block text-[10px] text-slate-400 mb-1">End Marker</label>
+                          <label className="block text-[10px] text-slate-400 mb-1">Decimal Precision</label>
                           <select
-                            value={dimStyle.arrowStyle}
-                            onChange={(e) => setDimStyle({ ...dimStyle, arrowStyle: e.target.value })}
-                            className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200"
-                          >
-                            <option value="tick">Arch Tick (/)</option>
-                            <option value="arrow">Closed Arrow</option>
-                            <option value="dot">Dot Marker</option>
-                          </select>
-                        </div>
-
-                        <div>
-                          <label className="block text-[10px] text-slate-400 mb-1">Text Size (px)</label>
-                          <input
-                            type="number"
-                            min={9}
-                            max={24}
-                            value={dimStyle.textSize}
+                            value={dimStyle.precision === null ? 'auto' : dimStyle.precision}
                             onChange={(e) =>
                               setDimStyle({
                                 ...dimStyle,
-                                textSize: parseInt(e.target.value, 10) || 12
+                                precision: e.target.value === 'auto' ? null : parseInt(e.target.value, 10)
                               })
                             }
-                            className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 font-mono text-slate-200"
-                          />
+                            className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200"
+                          >
+                            <option value="auto">Auto (Unit Default)</option>
+                            <option value={0}>0 Decimals (e.g. 800)</option>
+                            <option value={1}>1 Decimal (e.g. 8.0)</option>
+                            <option value={2}>2 Decimals (e.g. 8.00)</option>
+                            <option value={3}>3 Decimals (e.g. 8.000)</option>
+                          </select>
                         </div>
                       </div>
 
+                      {/* Quick BOQ Summary */}
                       <div>
-                        <label className="block text-[10px] text-slate-400 mb-1">Decimal Precision</label>
-                        <select
-                          value={dimStyle.precision === null ? 'auto' : dimStyle.precision}
-                          onChange={(e) =>
-                            setDimStyle({
-                              ...dimStyle,
-                              precision: e.target.value === 'auto' ? null : parseInt(e.target.value, 10)
-                            })
-                          }
-                          className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-slate-200"
-                        >
-                          <option value="auto">Auto (Unit Default)</option>
-                          <option value={0}>0 Decimals (e.g. 800)</option>
-                          <option value={1}>1 Decimal (e.g. 8.0)</option>
-                          <option value={2}>2 Decimals (e.g. 8.00)</option>
-                          <option value={3}>3 Decimals (e.g. 8.000)</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    {/* Quick BOQ Summary */}
-                    <div>
-                      <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
-                        Live Structural Summary
-                      </h4>
-                      <div className="grid grid-cols-2 gap-2">
-                        <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5">
-                          <div className="text-[10px] text-slate-400">Total Floor Area</div>
-                          <div className="text-sm font-bold font-mono text-cyan-400 mt-0.5">
-                            {boqSummary.totalFloorArea}
+                        <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
+                          Live Structural Summary
+                        </h4>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5">
+                            <div className="text-[10px] text-slate-400">Total Floor Area</div>
+                            <div className="text-sm font-bold font-mono text-cyan-400 mt-0.5">
+                              {boqSummary.totalFloorArea}
+                            </div>
                           </div>
-                        </div>
-                        <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5">
-                          <div className="text-[10px] text-slate-400">Total Wall Length</div>
-                          <div className="text-sm font-bold font-mono text-slate-100 mt-0.5">
-                            {boqSummary.totalWallLength}
+                          <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5">
+                            <div className="text-[10px] text-slate-400">Total Wall Length</div>
+                            <div className="text-sm font-bold font-mono text-slate-100 mt-0.5">
+                              {boqSummary.totalWallLength}
+                            </div>
                           </div>
-                        </div>
-                        <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5">
-                          <div className="text-[10px] text-slate-400">RCC Columns</div>
-                          <div className="text-sm font-bold font-mono text-amber-400 mt-0.5">
-                            {boqSummary.columnCount} nos
+                          <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5">
+                            <div className="text-[10px] text-slate-400">RCC Columns</div>
+                            <div className="text-sm font-bold font-mono text-amber-400 mt-0.5">
+                              {boqSummary.columnCount} nos
+                            </div>
                           </div>
-                        </div>
-                        <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5">
-                          <div className="text-[10px] text-slate-400">Openings (D / W)</div>
-                          <div className="text-sm font-bold font-mono text-emerald-400 mt-0.5">
-                            {boqSummary.doorCount}D / {boqSummary.windowCount}W
+                          <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5">
+                            <div className="text-[10px] text-slate-400">Openings (D / W)</div>
+                            <div className="text-sm font-bold font-mono text-emerald-400 mt-0.5">
+                              {boqSummary.doorCount}D / {boqSummary.windowCount}W
+                            </div>
                           </div>
                         </div>
                       </div>
                     </div>
-                  </div>
-                )}
-              </>
-            )}
+                  )}
+                </>
+              )}
 
-            {/* TAB 2: CUSTOM LAYER MANAGER (Phase 1 #7 & #8) */}
-            {rightTab === 'layers' && (
-              <div className="space-y-3">
-                {/* Create New Custom Layer Bar */}
-                <div className="flex gap-1.5">
-                  <input
-                    type="text"
-                    placeholder="New custom layer name..."
-                    value={newLayerName}
-                    onChange={(e) => setNewLayerName(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && newLayerName.trim()) {
+              {/* TAB 2: CUSTOM LAYER MANAGER (Phase 1 #7 & #8) */}
+              {rightTab === 'layers' && (
+                <div className="space-y-3">
+                  {/* Create New Custom Layer Bar */}
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      placeholder="New custom layer name..."
+                      value={newLayerName}
+                      onChange={(e) => setNewLayerName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && newLayerName.trim()) {
+                          const id = `lyr_${Date.now().toString(36)}`;
+                          setLayers((prev) => ({
+                            ...prev,
+                            [id]: {
+                              id,
+                              name: newLayerName.trim(),
+                              color: '#38bdf8',
+                              lineType: 'solid',
+                              lineWeight: 1.5,
+                              visible: true,
+                              locked: false,
+                              system: false
+                            }
+                          }));
+                          setNewLayerName('');
+                          triggerToast(`Created layer "${newLayerName.trim()}"`);
+                        }
+                      }}
+                      className="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100 outline-none"
+                    />
+                    <button
+                      onClick={() => {
+                        if (!newLayerName.trim()) return;
                         const id = `lyr_${Date.now().toString(36)}`;
                         setLayers((prev) => ({
                           ...prev,
@@ -5069,232 +5145,209 @@ export default function App() {
                         }));
                         setNewLayerName('');
                         triggerToast(`Created layer "${newLayerName.trim()}"`);
-                      }
-                    }}
-                    className="flex-1 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100 outline-none"
-                  />
-                  <button
-                    onClick={() => {
-                      if (!newLayerName.trim()) return;
-                      const id = `lyr_${Date.now().toString(36)}`;
-                      setLayers((prev) => ({
-                        ...prev,
-                        [id]: {
-                          id,
-                          name: newLayerName.trim(),
-                          color: '#38bdf8',
-                          lineType: 'solid',
-                          lineWeight: 1.5,
-                          visible: true,
-                          locked: false,
-                          system: false
-                        }
-                      }));
-                      setNewLayerName('');
-                      triggerToast(`Created layer "${newLayerName.trim()}"`);
-                    }}
-                    className="px-2.5 py-1 rounded bg-cyan-600 hover:bg-cyan-500 text-white font-semibold flex items-center gap-1"
-                    title="Add Layer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                {selectedIds.length > 0 && (
-                  <div className="bg-cyan-500/10 border border-cyan-500/30 rounded p-2 text-[11px] text-cyan-200 flex items-center justify-between">
-                    <span>Move {selectedIds.length} selected to:</span>
-                    <select
-                      onChange={(e) => {
-                        if (e.target.value) moveSelectedToLayer(e.target.value);
                       }}
-                      defaultValue=""
-                      className="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-xs text-slate-100"
+                      className="px-2.5 py-1 rounded bg-cyan-600 hover:bg-cyan-500 text-white font-semibold flex items-center gap-1"
+                      title="Add Layer"
                     >
-                      <option value="" disabled>
-                        Choose Layer
-                      </option>
-                      {Object.values(layers).map((l) => (
-                        <option key={l.id} value={l.id}>
-                          {l.name}
-                        </option>
-                      ))}
-                    </select>
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
                   </div>
-                )}
 
-                <div className="space-y-2">
-                  {Object.values(layers).map((layer) => {
-                    const count = elements.filter((el) => el.layer === layer.id).length;
-                    return (
-                      <div
-                        key={layer.id}
-                        className="bg-slate-950/90 border border-slate-800 rounded-lg p-2.5 space-y-2"
+                  {selectedIds.length > 0 && (
+                    <div className="bg-cyan-500/10 border border-cyan-500/30 rounded p-2 text-[11px] text-cyan-200 flex items-center justify-between">
+                      <span>Move {selectedIds.length} selected to:</span>
+                      <select
+                        onChange={(e) => {
+                          if (e.target.value) moveSelectedToLayer(e.target.value);
+                        }}
+                        defaultValue=""
+                        className="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-xs text-slate-100"
                       >
-                        <div className="flex items-center justify-between gap-1.5">
-                          <div className="flex items-center gap-2 min-w-0 flex-1">
-                            <input
-                              type="color"
-                              value={layer.color}
-                              onChange={(e) =>
-                                setLayers((prev) => ({
-                                  ...prev,
-                                  [layer.id]: { ...layer, color: e.target.value }
-                                }))
-                              }
-                              className="w-5 h-5 rounded cursor-pointer bg-transparent border-0 p-0 shrink-0"
-                              title="Change Layer Color"
-                            />
-                            <input
-                              type="text"
-                              value={layer.name}
-                              onChange={(e) =>
-                                setLayers((prev) => ({
-                                  ...prev,
-                                  [layer.id]: { ...layer, name: e.target.value }
-                                }))
-                              }
-                              className="bg-transparent border-b border-transparent focus:border-cyan-500 text-xs font-medium text-slate-200 w-full outline-none truncate"
-                            />
-                          </div>
+                        <option value="" disabled>
+                          Choose Layer
+                        </option>
+                        {Object.values(layers).map((l) => (
+                          <option key={l.id} value={l.id}>
+                            {l.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
 
-                          <div className="flex items-center gap-0.5 shrink-0">
-                            <button
-                              onClick={() =>
-                                setLayers((prev) => ({
-                                  ...prev,
-                                  [layer.id]: { ...layer, visible: !layer.visible }
-                                }))
-                              }
-                              className={`p-1 rounded ${layer.visible ? 'text-cyan-400' : 'text-slate-600'
-                                }`}
-                              title={layer.visible ? 'Hide Layer' : 'Show Layer'}
-                            >
-                              {layer.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                            </button>
-                            <button
-                              onClick={() =>
-                                setLayers((prev) => ({
-                                  ...prev,
-                                  [layer.id]: { ...layer, locked: !layer.locked }
-                                }))
-                              }
-                              className={`p-1 rounded ${layer.locked ? 'text-amber-400' : 'text-slate-500'
-                                }`}
-                              title={layer.locked ? 'Unlock Layer' : 'Lock Layer'}
-                            >
-                              {layer.locked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-                            </button>
-                            {!layer.system && count === 0 && (
+                  <div className="space-y-2">
+                    {Object.values(layers).map((layer) => {
+                      const count = elements.filter((el) => el.layer === layer.id).length;
+                      return (
+                        <div
+                          key={layer.id}
+                          className="bg-slate-950/90 border border-slate-800 rounded-lg p-2.5 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                              <input
+                                type="color"
+                                value={layer.color}
+                                onChange={(e) =>
+                                  setLayers((prev) => ({
+                                    ...prev,
+                                    [layer.id]: { ...layer, color: e.target.value }
+                                  }))
+                                }
+                                className="w-5 h-5 rounded cursor-pointer bg-transparent border-0 p-0 shrink-0"
+                                title="Change Layer Color"
+                              />
+                              <input
+                                type="text"
+                                value={layer.name}
+                                onChange={(e) =>
+                                  setLayers((prev) => ({
+                                    ...prev,
+                                    [layer.id]: { ...layer, name: e.target.value }
+                                  }))
+                                }
+                                className="bg-transparent border-b border-transparent focus:border-cyan-500 text-xs font-medium text-slate-200 w-full outline-none truncate"
+                              />
+                            </div>
+
+                            <div className="flex items-center gap-0.5 shrink-0">
                               <button
-                                onClick={() => {
-                                  setLayers((prev) => {
-                                    const copy = { ...prev };
-                                    delete copy[layer.id];
-                                    return copy;
-                                  });
-                                }}
-                                className="p-1 rounded text-rose-400 hover:bg-rose-950"
-                                title="Delete Empty Custom Layer"
+                                onClick={() =>
+                                  setLayers((prev) => ({
+                                    ...prev,
+                                    [layer.id]: { ...layer, visible: !layer.visible }
+                                  }))
+                                }
+                                className={`p-1 rounded ${layer.visible ? 'text-cyan-400' : 'text-slate-600'
+                                  }`}
+                                title={layer.visible ? 'Hide Layer' : 'Show Layer'}
                               >
-                                <Trash2 className="w-3 h-3" />
+                                {layer.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
                               </button>
-                            )}
+                              <button
+                                onClick={() =>
+                                  setLayers((prev) => ({
+                                    ...prev,
+                                    [layer.id]: { ...layer, locked: !layer.locked }
+                                  }))
+                                }
+                                className={`p-1 rounded ${layer.locked ? 'text-amber-400' : 'text-slate-500'
+                                  }`}
+                                title={layer.locked ? 'Unlock Layer' : 'Lock Layer'}
+                              >
+                                {layer.locked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                              </button>
+                              {!layer.system && count === 0 && (
+                                <button
+                                  onClick={() => {
+                                    setLayers((prev) => {
+                                      const copy = { ...prev };
+                                      delete copy[layer.id];
+                                      return copy;
+                                    });
+                                  }}
+                                  className="p-1 rounded text-rose-400 hover:bg-rose-950"
+                                  title="Delete Empty Custom Layer"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Line Type & Line Weight Controls */}
+                          <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400 pt-1 border-t border-slate-900">
+                            <span>{count} objs</span>
+                            <div className="flex items-center gap-1.5">
+                              <select
+                                value={layer.lineType || 'solid'}
+                                onChange={(e) =>
+                                  setLayers((prev) => ({
+                                    ...prev,
+                                    [layer.id]: { ...layer, lineType: e.target.value }
+                                  }))
+                                }
+                                className="bg-slate-900 border border-slate-800 rounded px-1 py-0.5 text-slate-300"
+                              >
+                                <option value="solid">Solid</option>
+                                <option value="dashed">Dashed</option>
+                                <option value="dotted">Dotted</option>
+                              </select>
+                              <select
+                                value={layer.lineWeight || 1.5}
+                                onChange={(e) =>
+                                  setLayers((prev) => ({
+                                    ...prev,
+                                    [layer.id]: { ...layer, lineWeight: parseFloat(e.target.value) }
+                                  }))
+                                }
+                                className="bg-slate-900 border border-slate-800 rounded px-1 py-0.5 text-slate-300 font-mono"
+                              >
+                                <option value={1}>1.0px</option>
+                                <option value={1.5}>1.5px</option>
+                                <option value={2}>2.0px</option>
+                                <option value={3}>3.0px</option>
+                                <option value={4}>4.0px</option>
+                              </select>
+                            </div>
                           </div>
                         </div>
-
-                        {/* Line Type & Line Weight Controls */}
-                        <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400 pt-1 border-t border-slate-900">
-                          <span>{count} objs</span>
-                          <div className="flex items-center gap-1.5">
-                            <select
-                              value={layer.lineType || 'solid'}
-                              onChange={(e) =>
-                                setLayers((prev) => ({
-                                  ...prev,
-                                  [layer.id]: { ...layer, lineType: e.target.value }
-                                }))
-                              }
-                              className="bg-slate-900 border border-slate-800 rounded px-1 py-0.5 text-slate-300"
-                            >
-                              <option value="solid">Solid</option>
-                              <option value="dashed">Dashed</option>
-                              <option value="dotted">Dotted</option>
-                            </select>
-                            <select
-                              value={layer.lineWeight || 1.5}
-                              onChange={(e) =>
-                                setLayers((prev) => ({
-                                  ...prev,
-                                  [layer.id]: { ...layer, lineWeight: parseFloat(e.target.value) }
-                                }))
-                              }
-                              className="bg-slate-900 border border-slate-800 rounded px-1 py-0.5 text-slate-300 font-mono"
-                            >
-                              <option value={1}>1.0px</option>
-                              <option value={1.5}>1.5px</option>
-                              <option value={2}>2.0px</option>
-                              <option value={3}>3.0px</option>
-                              <option value={4}>4.0px</option>
-                            </select>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* TAB 3: QUANTITY TAKE-OFF (BOQ ESTIMATOR) */}
-            {rightTab === 'boq' && (
-              <div className="space-y-3">
-                <div className="pb-1.5 border-b border-slate-800">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-cyan-400">
-                    Material Take-Off & BOQ
-                  </h3>
-                  <p className="text-[11px] text-slate-400 mt-0.5">
-                    Real-time civil quantity estimation from active geometry.
-                  </p>
-                </div>
-
-                <div className="space-y-2 font-mono">
-                  <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5 flex justify-between items-center">
-                    <span className="text-slate-400 font-sans">Measured Floor Area</span>
-                    <span className="text-cyan-400 font-bold">{boqSummary.totalFloorArea}</span>
-                  </div>
-                  <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5 flex justify-between items-center">
-                    <span className="text-slate-400 font-sans">Total Wall Length</span>
-                    <span className="text-slate-100 font-semibold">{boqSummary.totalWallLength}</span>
-                  </div>
-                  <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5 flex justify-between items-center">
-                    <span className="text-slate-400 font-sans">Masonry / Wall Volume</span>
-                    <span className="text-slate-100 font-semibold">{boqSummary.totalWallVolumeM3} m³</span>
-                  </div>
-                  <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5 flex justify-between items-center">
-                    <span className="text-slate-400 font-sans">Structural Columns</span>
-                    <span className="text-amber-400 font-semibold">{boqSummary.columnCount} units</span>
-                  </div>
-                  <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5 flex justify-between items-center">
-                    <span className="text-slate-400 font-sans">Column Concrete (3m H)</span>
-                    <span className="text-amber-300 font-semibold">{boqSummary.concreteColumnVolumeM3} m³</span>
-                  </div>
-                  <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5 flex justify-between items-center">
-                    <span className="text-slate-400 font-sans">Overhead Beam Span</span>
-                    <span className="text-slate-100 font-semibold">{boqSummary.beamLength}</span>
-                  </div>
-                  <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5 flex justify-between items-center">
-                    <span className="text-slate-400 font-sans">Door Schedules</span>
-                    <span className="text-emerald-400 font-semibold">{boqSummary.doorCount} nos</span>
-                  </div>
-                  <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5 flex justify-between items-center">
-                    <span className="text-slate-400 font-sans">Window Schedules</span>
-                    <span className="text-sky-400 font-semibold">{boqSummary.windowCount} nos</span>
+                      );
+                    })}
                   </div>
                 </div>
-              </div>
-            )}
-          </div>
-        </aside>
+              )}
+
+              {/* TAB 3: QUANTITY TAKE-OFF (BOQ ESTIMATOR) */}
+              {rightTab === 'boq' && (
+                <div className="space-y-3">
+                  <div className="pb-1.5 border-b border-slate-800">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-cyan-400">
+                      Material Take-Off & BOQ
+                    </h3>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Real-time civil quantity estimation from active geometry.
+                    </p>
+                  </div>
+
+                  <div className="space-y-2 font-mono">
+                    <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5 flex justify-between items-center">
+                      <span className="text-slate-400 font-sans">Measured Floor Area</span>
+                      <span className="text-cyan-400 font-bold">{boqSummary.totalFloorArea}</span>
+                    </div>
+                    <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5 flex justify-between items-center">
+                      <span className="text-slate-400 font-sans">Total Wall Length</span>
+                      <span className="text-slate-100 font-semibold">{boqSummary.totalWallLength}</span>
+                    </div>
+                    <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5 flex justify-between items-center">
+                      <span className="text-slate-400 font-sans">Masonry / Wall Volume</span>
+                      <span className="text-slate-100 font-semibold">{boqSummary.totalWallVolumeM3} m³</span>
+                    </div>
+                    <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5 flex justify-between items-center">
+                      <span className="text-slate-400 font-sans">Structural Columns</span>
+                      <span className="text-amber-400 font-semibold">{boqSummary.columnCount} units</span>
+                    </div>
+                    <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5 flex justify-between items-center">
+                      <span className="text-slate-400 font-sans">Column Concrete (3m H)</span>
+                      <span className="text-amber-300 font-semibold">{boqSummary.concreteColumnVolumeM3} m³</span>
+                    </div>
+                    <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5 flex justify-between items-center">
+                      <span className="text-slate-400 font-sans">Overhead Beam Span</span>
+                      <span className="text-slate-100 font-semibold">{boqSummary.beamLength}</span>
+                    </div>
+                    <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5 flex justify-between items-center">
+                      <span className="text-slate-400 font-sans">Door Schedules</span>
+                      <span className="text-emerald-400 font-semibold">{boqSummary.doorCount} nos</span>
+                    </div>
+                    <div className="bg-slate-950 border border-slate-800 rounded-lg p-2.5 flex justify-between items-center">
+                      <span className="text-slate-400 font-sans">Window Schedules</span>
+                      <span className="text-sky-400 font-semibold">{boqSummary.windowCount} nos</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </aside>
         )}
       </div>
 
@@ -5383,7 +5436,7 @@ export default function App() {
         </div>
       )}
 
-{authModalOpen && (
+      {authModalOpen && (
         <div className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center z-50 p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-xl w-full max-w-md shadow-2xl overflow-hidden text-xs">
             <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
@@ -5689,8 +5742,8 @@ export default function App() {
                   type="button"
                   onClick={() => setFeedbackType(item.id)}
                   className={`py-1.5 rounded border ${feedbackType === item.id
-                      ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
-                      : 'bg-slate-800 border-slate-700 text-slate-300'
+                    ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                    : 'bg-slate-800 border-slate-700 text-slate-300'
                     }`}
                 >
                   {item.label}
@@ -5766,19 +5819,18 @@ export default function App() {
               </button>
             </div>
 
-           <div className="bg-slate-950/60 border-b border-slate-800 px-4 flex gap-3">
-  <button
-    type="button"
-    onClick={() => setEnterpriseTab('libraries')}
-    className={`py-2.5 font-semibold border-b-2 transition ${
-      enterpriseTab === 'libraries'
-        ? 'border-cyan-400 text-cyan-300'
-        : 'border-transparent text-slate-400 hover:text-slate-200'
-    }`}
-  >
-    Stairs, Footings & MEP Symbols
-  </button>
-</div>
+            <div className="bg-slate-950/60 border-b border-slate-800 px-4 flex gap-3">
+              <button
+                type="button"
+                onClick={() => setEnterpriseTab('libraries')}
+                className={`py-2.5 font-semibold border-b-2 transition ${enterpriseTab === 'libraries'
+                    ? 'border-cyan-400 text-cyan-300'
+                    : 'border-transparent text-slate-400 hover:text-slate-200'
+                  }`}
+              >
+                Stairs, Footings & MEP Symbols
+              </button>
+            </div>
 
             <div className="p-4 overflow-y-auto space-y-4">
               {enterpriseTab === 'libraries' && (
